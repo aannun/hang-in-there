@@ -30,13 +30,13 @@ const COMMON_PHRASES = ['MI MANCHI', 'HO FAME', 'TORNA PRESTO', 'PUOI FARCELA'];
 const CATS = [
   {
     name: 'PEPITO',
-    // "mao?": tono fermo che sale alla fine, come una domanda
+    // "mao mao?": due sillabe, la seconda sale come una domanda
     voice: {
       gain: 1.5,
-      len: 0.5,
-      pitch: [[0, 520], [0.45, 530], [0.65, 580], [0.85, 650], [1, 670]],
-      amp: [[0, 0], [0.08, 0.8], [0.35, 0.7], [0.65, 1], [0.85, 0.45], [1, 0]],
-      formant: [[0, 1300], [0.2, 1750], [0.45, 1000], [0.75, 1500], [1, 1900]],
+      len: 0.8,
+      pitch: [[0, 520], [0.12, 560], [0.38, 470], [0.5, 500], [0.62, 520], [0.85, 640], [1, 720]],
+      amp: [[0, 0], [0.05, 0.85], [0.3, 0.7], [0.38, 0], [0.5, 0], [0.55, 0.9], [0.85, 0.75], [1, 0]],
+      formant: [[0, 1100], [0.12, 1800], [0.3, 1150], [0.42, 1000], [0.5, 1100], [0.64, 1800], [0.9, 1400], [1, 1500]],
     },
     phrases: ['LUNGO LUNGO', 'MAO MAO', "DOV'È LA MIA MAMÀ?"],
     length: 'fill',
@@ -65,15 +65,15 @@ const CATS = [
   },
   {
     name: 'ROSITA',
-    // sbuffo: soffio, colpetto di voce, coda soffiata
+    // trillo breve, acuto e tremolante ("brrrp")
     voice: {
-      gain: 1.1,
-      len: 0.26,
-      pitch: [[0, 560], [0.3, 540], [1, 500]],
-      amp: [[0, 0], [0.12, 0], [0.17, 1], [0.27, 0.9], [0.36, 0], [1, 0]],
-      formant: [[0, 1300], [1, 1200]],
-      noise: [[0, 0], [0.05, 0.25], [0.15, 0.35], [0.3, 0.45], [0.55, 0.3], [0.8, 0.12], [1, 0]],
-      noiseHz: 3200,
+      gain: 1.3,
+      len: 0.3,
+      pitch: [[0, 950], [0.5, 1150], [1, 1050]],
+      amp: [[0, 0], [0.1, 1], [0.7, 0.85], [1, 0]],
+      formant: [[0, 1900], [0.5, 2400], [1, 2100]],
+      rough: [[0, 1], [1, 1]],
+      roughHz: 38,
     },
     phrases: ['PARKOUR', 'CI SONO PRATICHE DA SBRIGARE', 'AFFARI INTERNI'],
     length: 58,
@@ -110,15 +110,14 @@ const CATS = [
   },
   {
     name: 'PANNINO',
-    // miao sbadigliato: parte basso e roco, sale, tiene, scende piano
+    // "meeeow" lungo e assonnato, voce bassa
     voice: {
-      gain: 1.7,
-      len: 0.8,
-      pitch: [[0, 330], [0.2, 340], [0.3, 500], [0.55, 520], [0.8, 560], [0.95, 470], [1, 450]],
-      amp: [[0, 0], [0.08, 0.4], [0.25, 0.6], [0.55, 0.65], [0.8, 0.75], [0.95, 0.3], [1, 0]],
-      formant: [[0, 1100], [0.3, 1500], [0.6, 1400], [0.8, 1050], [1, 950]],
-      rough: [[0, 0.9], [0.25, 0.8], [0.55, 0.5], [0.7, 0.1], [1, 0]],
-      roughHz: 32,
+      gain: 1.4,
+      len: 1.1,
+      pitch: [[0, 320], [0.15, 370], [0.6, 390], [0.85, 320], [1, 265]],
+      amp: [[0, 0], [0.1, 0.7], [0.6, 0.8], [0.85, 0.6], [1, 0]],
+      formant: [[0, 600], [0.12, 1300], [0.6, 1300], [0.85, 800], [1, 550]],
+      formant2: [[0, 1200], [0.12, 2100], [0.6, 2000], [0.85, 1000], [1, 800]], mix2: 0.5,
       purr: 60,
     },
     phrases: ['TI SOGNO', 'ZZZ', 'HAI MICA UN OMBRELLO?'],
