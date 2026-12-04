@@ -22,7 +22,7 @@ for y in range(H):
         if g[y][x] not in 'kK': continue
         px, py = x+.5, y+.5
         side = abs(px-CX)
-        if (py > 17.6 and side > 5.6) or py > 19.2 or (py > 17.2 and side < 3.2 and py < 18.6):
+        if (py > 17.6 and side > 5.6) or py > 19.2 or (py > 17.2 and side < (2.6 if py < 18 else 3.2) and py < 18.6):
             g[y][x] = 'B'
         elif py > 16.6 and side > 6.4 and (x+y) & 1:
             g[y][x] = 'B'
