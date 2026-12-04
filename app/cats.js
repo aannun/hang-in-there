@@ -89,7 +89,7 @@ const CATS = [
   {
     name: 'PANNINO',
     phrases: ['TI ASPETTO... ZZZ', 'TORNA, HO FAME'],
-    length: 62,
+    length: 56,
     bodyR: [9, 11.5, 14, 15.3, 15, 13, 9.5],
     bend: 0.09,
     stripes: { period: 7, width: 3, chev: 3 },
@@ -103,7 +103,7 @@ const CATS = [
       paw: '#efd6bb', pawD: '#d8b896', belly: '#f2dcc4', bellyD: '#e0c6aa',
     },
     armR: 4, pawX: 19, shoulderX: 13, armSock: 0,
-    legLen: 10, legR: 4.4, legSock: 1,
+    legLen: 16, legR: 4.4, legSock: 1,
     tailLen: 21, tailR: [4.2, 2.8],
   },
 ];
