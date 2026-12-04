@@ -90,7 +90,7 @@ const CATS = [
     name: 'PANNINO',
     phrases: ['TI ASPETTO... ZZZ', 'TORNA, HO FAME'],
     length: 62,
-    bodyR: [10, 13, 16, 17.5, 17.5, 16, 13],
+    bodyR: [9, 11.5, 14, 15.3, 15.3, 14, 11.5],
     bend: 0.09,
     stripes: { period: 7, width: 3, chev: 3 },
     noise: 0.07,

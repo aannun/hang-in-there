@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 13;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 14;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -29,7 +29,7 @@
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
   // ---- Stato ----
-  let W = 0, H = 0, SCALE = 1, img, buf, bg;
+  let W = 0, H = 0, SCALE = 1, img, buf, bg, fg; // fg: ramo principale in primo piano (0 = trasparente)
   const L = {};
   let catIndex = 0, cat = null, P = null;
   let sleeping = true, blink = 0, nextBlink = 3, time = 0;
@@ -273,40 +273,46 @@
     const hang = curve(lx, ly, lx - 9, ly + 15, 3, 8);
     twig(hang, 1.6, 0.7);
 
-    // ramo principale: più spesso a sinistra (verso il tronco)
-    const thick = (x) => Math.round(9 - 2.5 * (x / W));
-    for (let x = 0; x < W; x++) {
-      const top = by(x) - 4, th = thick(x);
-      for (let j = 0; j <= th; j++) {
-        const t = j / th;
-        let c = j === 0 || j === th ? O : t < 0.22 ? HI : t < 0.42 ? HI2 : t < 0.72 ? MID : t < 0.88 ? DK : DK2;
-        put(x, top + j, c);
-      }
-    }
-    // venature: tratti orizzontali di lunghezza variabile
-    for (let k = 0; k < W / 3; k++) {
-      const x0 = Math.floor(hash(k * 7 + 1) * W), len = 2 + Math.floor(hash(k * 7 + 2) * 8);
-      const rel = 0.3 + hash(k * 7 + 3) * 0.55;
-      const c = hash(k * 7 + 4) < 0.6 ? DK : DK2;
-      for (let x = x0; x < x0 + len && x < W; x++) {
+    const mainBranch = () => {
+      // ramo principale: più spesso a sinistra (verso il tronco)
+      const thick = (x) => Math.round(9 - 2.5 * (x / W));
+      for (let x = 0; x < W; x++) {
         const top = by(x) - 4, th = thick(x);
-        put(x, top + Math.round(rel * th), c);
+        for (let j = 0; j <= th; j++) {
+          const t = j / th;
+          let c = j === 0 || j === th ? O : t < 0.22 ? HI : t < 0.42 ? HI2 : t < 0.72 ? MID : t < 0.88 ? DK : DK2;
+          put(x, top + j, c);
+        }
       }
-    }
-    // riflessi chiari sulla parte alta
-    for (let k = 0; k < W / 6; k++) {
-      const x0 = Math.floor(hash(k * 5 + 99) * W), len = 1 + Math.floor(hash(k * 5 + 98) * 4);
-      for (let x = x0; x < x0 + len && x < W; x++) put(x, by(x) - 3 + (hash(k) < 0.5 ? 0 : 1), HI);
-    }
-    // nodi
-    for (const kx of [Math.round(W * 0.3), Math.round(W * 0.93)]) {
-      const ky = by(kx) - 4 + Math.round(thick(kx) * 0.55);
-      for (const [dx, dy] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [1, 1], [0, 1], [-1, 1]]) put(kx + dx, ky + dy, DK2);
-      put(kx - 1, ky, MID); put(kx, ky, DK); put(kx + 1, ky, HI2);
-    }
-    // moncherino di un rametto spezzato
-    const sx = Math.round(W * 0.2);
-    disc(sx + 0.5, by(sx) - 5, 2, O); disc(sx + 0.5, by(sx) - 5, 1.1, HI2); put(sx, by(sx) - 6, HI);
+      // venature: tratti orizzontali di lunghezza variabile
+      for (let k = 0; k < W / 3; k++) {
+        const x0 = Math.floor(hash(k * 7 + 1) * W), len = 2 + Math.floor(hash(k * 7 + 2) * 8);
+        const rel = 0.3 + hash(k * 7 + 3) * 0.55;
+        const c = hash(k * 7 + 4) < 0.6 ? DK : DK2;
+        for (let x = x0; x < x0 + len && x < W; x++) {
+          const top = by(x) - 4, th = thick(x);
+          put(x, top + Math.round(rel * th), c);
+        }
+      }
+      // riflessi chiari sulla parte alta
+      for (let k = 0; k < W / 6; k++) {
+        const x0 = Math.floor(hash(k * 5 + 99) * W), len = 1 + Math.floor(hash(k * 5 + 98) * 4);
+        for (let x = x0; x < x0 + len && x < W; x++) put(x, by(x) - 3 + (hash(k) < 0.5 ? 0 : 1), HI);
+      }
+      // nodi
+      for (const kx of [Math.round(W * 0.3), Math.round(W * 0.93)]) {
+        const ky = by(kx) - 4 + Math.round(thick(kx) * 0.55);
+        for (const [dx, dy] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [1, 1], [0, 1], [-1, 1]]) put(kx + dx, ky + dy, DK2);
+        put(kx - 1, ky, MID); put(kx, ky, DK); put(kx + 1, ky, HI2);
+      }
+      // moncherino di un rametto spezzato
+      const sx = Math.round(W * 0.2);
+      disc(sx + 0.5, by(sx) - 5, 2, O); disc(sx + 0.5, by(sx) - 5, 1.1, HI2); put(sx, by(sx) - 6, HI);
+    };
+    mainBranch();
+    // copia del ramo su uno strato a parte: va disegnato davanti alle braccia
+    fg = new Uint32Array(W * H);
+    const keepBg = buf; buf = fg; mainBranch(); buf = keepBg;
 
     // foglie del rametto di destra
     const tip = main[main.length - 1];
@@ -540,6 +546,8 @@
       tube([{ x: px, y: by(px) - 2 }, { x: L.cx + s * c.shoulderX, y: L.headTop + 19 }],
         (t) => c.armR * (0.85 + 0.4 * t), armStyle, O);
     }
+    // il ramo passa davanti alle braccia (le zampe poi si appoggiano sopra)
+    for (let i = 0; i < fg.length; i++) if (fg[i]) buf[i] = fg[i];
     // testa: segue un po' l'inclinazione del corpo
     const p5 = pts[P.body[Math.min(6, P.body.length - 1)]];
     const off = Math.max(-2, Math.min(2, Math.round((p5.x - L.cx) / 4)));
