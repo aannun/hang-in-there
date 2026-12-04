@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 12;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 13;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -619,7 +619,16 @@
   }
 
   // ---- Frasi ----
-  const PICKED = CATS.map((c) => (c.phrases && c.phrases.length ? c.phrases[Math.floor(Math.random() * c.phrases.length)] : ''));
+  const PICKED = CATS.map(() => '');
+  // nuova frase a caso per il gatto i, diversa dall'ultima mostrata (se ne ha più di una)
+  function pickPhrase(i) {
+    const list = CATS[i].phrases || [];
+    if (!list.length) { PICKED[i] = ''; return; }
+    let p;
+    do p = list[Math.floor(Math.random() * list.length)];
+    while (list.length > 1 && p === PICKED[i]);
+    PICKED[i] = p;
+  }
   function phraseFor(i) {
     const now = new Date();
     for (const d of (typeof SPECIAL_DAYS !== 'undefined' ? SPECIAL_DAYS : []))
@@ -648,6 +657,7 @@
   function switchTo(i) {
     const dir = i > catIndex ? 1 : -1;
     catIndex = (i + CATS.length) % CATS.length;
+    pickPhrase(catIndex); // ogni volta che si seleziona un gatto, una frase nuova
     buildCat();
     kick(-dir * 200, 0);
   }
@@ -788,6 +798,7 @@
       ' edge=' + Math.min(...P.pts.map((q) => q.x - q.rad)).toFixed(1) + ',' + (W - Math.max(...P.pts.map((q) => q.x + q.rad))).toFixed(1);
   }, 250);
 
+  pickPhrase(catIndex);
   window.addEventListener('resize', resize);
   resize();
   requestAnimationFrame(frame);
