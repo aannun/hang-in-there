@@ -12,7 +12,8 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 8;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const EDGE = 3;         // distanza minima dai bordi dello schermo (px logici)
+  const VERSION = 9;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -360,8 +361,8 @@
     const d = CATS[catIndex];
     cat = prepCat(d);
     const pts = [], cons = [], bends = []; // cons: lunghezze (rigide) · bends: morbidezza (una volta per passo)
-    const add = (x, y, pinned, reach) => {
-      pts.push({ x, y, ox: x, oy: y, w: pinned ? 0 : 1, pin: !!pinned, reach: reach || 0 });
+    const add = (x, y, pinned, reach, rad) => {
+      pts.push({ x, y, ox: x, oy: y, w: pinned ? 0 : 1, pin: !!pinned, reach: reach || 0, rad: rad || 0 });
       return pts.length - 1;
     };
     const cx = L.cx, neckY = L.headTop + 9, chestY = L.headTop + 19;
@@ -372,7 +373,7 @@
 
     // corpo: collo e petto fissi (sotto la testa), il resto libero
     const body = [add(cx, neckY, true), add(cx, chestY, true)];
-    for (let i = 1; i <= n; i++) body.push(add(cx, chestY + i * SEG, false, i * SEG));
+    for (let i = 1; i <= n; i++) body.push(add(cx, chestY + i * SEG, false, i * SEG, cat.rAt(i / n)));
     cons.push([body[0], body[1], chestY - neckY, 1]);
     for (let i = 1; i < body.length - 1; i++) cons.push([body[i], body[i + 1], SEG, 1]);
     for (let i = 0; i < body.length - 2; i++)
@@ -387,7 +388,7 @@
     const mkLeg = (side) => {
       const x0 = cx + side * 4;
       const idx = [add(x0, endY - SEG, true)];
-      for (let i = 1; i < legN; i++) idx.push(add(x0, endY - SEG + i * legSeg, false, len + i * legSeg));
+      for (let i = 1; i < legN; i++) idx.push(add(x0, endY - SEG + i * legSeg, false, len + i * legSeg, d.legR * 1.3 + 1));
       for (let i = 0; i < legN - 1; i++) cons.push([idx[i], idx[i + 1], legSeg, 1]);
       for (let i = 0; i < legN - 2; i++) bends.push([idx[i], idx[i + 2], 2 * legSeg, 0.35]);
       return idx;
@@ -397,11 +398,18 @@
     // coda
     const tailN = Math.max(3, Math.round(d.tailLen / SEG) + 1);
     const tail = [add(cx, endY, true)];
-    for (let i = 1; i < tailN; i++) tail.push(add(cx + i * 0.4, endY + i * SEG, false, len + i * SEG));
+    for (let i = 1; i < tailN; i++) tail.push(add(cx + i * 0.4, endY + i * SEG, false, len + i * SEG, d.tailR[0]));
     for (let i = 0; i < tailN - 1; i++) cons.push([tail[i], tail[i + 1], SEG, 1]);
     for (let i = 0; i < tailN - 2; i++) bends.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
 
-    P = { pts, cons, bends, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
+    // inclinazione massima: il punto più lontano (con il suo spessore) deve restare dentro lo schermo
+    let maxAng = Math.PI / 2;
+    for (const p of pts) {
+      if (p.pin || !p.reach) continue;
+      const room = W / 2 - EDGE - p.rad - 1;
+      maxAng = Math.min(maxAng, Math.asin(Math.max(0.05, Math.min(1, room / p.reach))));
+    }
+    P = { maxAng, pts, cons, bends, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
   }
 
   // Aggiorna i punti agganciati al corpo (radici di zampe e coda)
@@ -428,7 +436,10 @@
       const mag = Math.hypot(gx, gy), max = 9.81 * 4;
       if (mag > max) { gx *= max / mag; gy *= max / mag; }
     }
-    return [gx * GPX, gy * GPX];
+    // ammorbidisce l'angolo della gravità in modo che il gatto non possa arrivare ai bordi
+    const mag = Math.hypot(gx, gy), ang = Math.atan2(gx, gy), m = P.maxAng;
+    const soft = m * Math.tanh(ang / m);
+    return [Math.sin(soft) * mag * GPX, Math.cos(soft) * mag * GPX];
   }
 
   function solve(c) {
@@ -466,7 +477,7 @@
       for (const c of P.cons) solve(c);
       for (const p of pts) {
         if (p.pin) continue;
-        if (p.x < 0.5) p.x = 0.5; else if (p.x > W - 0.5) p.x = W - 0.5;
+        softWall(p);
         if (p.y < minY) p.y = minY; else if (p.y > H - 0.5) p.y = H - 0.5;
       }
     }
@@ -478,6 +489,17 @@
       noStretch(P.legR, 0, P.legSeg);
       noStretch(P.tail, 0, SEG);
     }
+  }
+  // bordo morbido: vicino ai lati il gatto viene frenato e riportato dentro, invece di sbattere
+  function softWall(p) {
+    const lo = EDGE + p.rad, hi = W - EDGE - p.rad;
+    let push = 0;
+    if (p.x < lo) push = (lo - p.x) * 0.3;
+    else if (p.x > hi) push = (hi - p.x) * 0.3;
+    if (push) { p.x += push; p.ox += push * 0.9; } // spinta dentro + assorbe la velocità verso il bordo
+    // limite rigido: nemmeno il contorno può uscire dallo schermo
+    const a = p.rad + 1.5, b = W - p.rad - 1.5;
+    if (p.x < a) { p.ox += a - p.x; p.x = a; } else if (p.x > b) { p.ox += b - p.x; p.x = b; }
   }
   function noStretch(idx, from, rest) {
     const pts = P.pts;
@@ -589,36 +611,18 @@
   }
 
   // ---- Layout ----
-  // Angolo di rotazione dello schermo (0, 90, -90/270, 180)
-  function screenAngle() {
-    const so = typeof screen !== 'undefined' && screen.orientation;
-    if (so && typeof so.angle === 'number') return so.angle;
-    return typeof window.orientation === 'number' ? window.orientation : 0;
-  }
-  let ANG = 0; // rotazione applicata al poster per tenerlo sempre "in verticale" rispetto al telefono
   function resize() {
-    const a = ((Math.round(screenAngle() / 90) * 90) % 360 + 360) % 360;
-    ANG = a === 90 || a === 270 ? a : 0;
-    // in landscape il poster viene ruotato: le sue dimensioni sono quelle "in verticale" del telefono
-    const vw = ANG ? window.innerHeight : window.innerWidth;
-    const vh = ANG ? window.innerWidth : window.innerHeight;
+    const vw = window.innerWidth, vh = window.innerHeight;
     const ew = Math.min(vw, vh * 0.6); // su desktop resta in formato verticale
-    const NS = Math.max(2, Math.round(ew / 130));
-    const NW = Math.ceil(ew / NS), NH = Math.ceil(vh / NS);
-    canvas.style.width = NW * NS + 'px'; canvas.style.height = NH * NS + 'px';
-    canvas.style.transform = 'translate(-50%, -50%) rotate(' + (-ANG) + 'deg)';
-    if (NW === W && NH === H && NS === SCALE && P) return; // stessa scena: non ricominciare da capo
-    SCALE = NS; W = NW; H = NH;
+    SCALE = Math.max(2, Math.round(ew / 130));
+    W = Math.ceil(ew / SCALE); H = Math.ceil(vh / SCALE);
     canvas.width = W; canvas.height = H;
+    canvas.style.width = W * SCALE + 'px'; canvas.style.height = H * SCALE + 'px';
     img = ctx.createImageData(W, H);
     buf = new Uint32Array(img.data.buffer);
     const cs = getComputedStyle(safeEl);
-    const px = (v) => parseFloat(v) || 0;
-    // margini di sicurezza (notch, barra home) riportati al verso "verticale" del telefono
-    let top = px(cs.paddingTop), bot = px(cs.paddingBottom);
-    if (ANG === 90) { top = px(cs.paddingLeft); bot = px(cs.paddingRight); }
-    else if (ANG === 270) { top = px(cs.paddingRight); bot = px(cs.paddingLeft); }
-    const st = Math.ceil(top / SCALE), sb = Math.ceil(bot / SCALE);
+    const st = Math.ceil((parseFloat(cs.paddingTop) || 0) / SCALE);
+    const sb = Math.ceil((parseFloat(cs.paddingBottom) || 0) / SCALE);
     L.cx = Math.floor(W / 2);
     L.branchY = st + Math.max(10, Math.round(H * 0.14));
     L.headTop = L.branchY + 5;
@@ -683,12 +687,8 @@
 
   // ---- Input ----
   function toLogical(e) {
-    // coordinate del dito rispetto al centro del poster, annullando l'eventuale rotazione
     const r = canvas.getBoundingClientRect();
-    const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-    const t = ANG * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
-    const x = dx * c - dy * s, y = dx * s + dy * c;
-    return { x: x / SCALE + W / 2, y: y / SCALE + H / 2 };
+    return { x: (e.clientX - r.left) / SCALE, y: (e.clientY - r.top) / SCALE };
   }
   let ptr = null;
   window.addEventListener('pointerdown', (e) => {
@@ -765,17 +765,17 @@
       dbg.textContent = 'v' + VERSION + ' · iOS perm: ' + isIOSPerm + ' · stato: ' + motionState +
         (motionErr ? ' · errore: ' + motionErr : '') + ' · eventi: ' + motionEvents +
         (a && a.x != null ? ' · acc: ' + a.x.toFixed(1) + ', ' + a.y.toFixed(1) + ', ' + a.z.toFixed(1) : '') +
-        ' · segno: ' + motion.sign + ' · angolo: ' + ANG;
+        ' · segno: ' + motion.sign;
     }, 250);
   }
   if (qs.has('debug')) setInterval(() => {
     const e = P.pts[P.body[P.body.length - 1]];
     document.title = 't=' + time.toFixed(2) + ' end=' + (e.x - L.cx).toFixed(1) + ',' + (e.y - P.chestY).toFixed(1) + ' g=' + gravity().map((v) => v.toFixed(0)) +
-      ' meta=' + JSON.stringify({ W, H, cx: L.cx, chest: P.chestY });
+      ' meta=' + JSON.stringify({ W, H, cx: L.cx, chest: P.chestY }) +
+      ' edge=' + Math.min(...P.pts.map((q) => q.x - q.rad)).toFixed(1) + ',' + (W - Math.max(...P.pts.map((q) => q.x + q.rad))).toFixed(1);
   }, 250);
 
   window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', () => setTimeout(resize, 200));
   resize();
   requestAnimationFrame(frame);
 })();

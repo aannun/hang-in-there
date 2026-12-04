@@ -7,3 +7,4 @@
 - `drag.js`: simula un trascinamento e misura il tremolio (`node drag.js ../app "cat=0&awake&debug" 20 10`).
 
 Parametri URL di test dell'app: `?cat=N` (gatto), `&awake` (salta il sonno), `&tilt=X` (inclinazione finta), `&debug` (stato nel titolo).
+- `shake.js`: inclina e scuote ripetutamente, riporta la distanza minima dai bordi (`node shake.js ../app "cat=0&awake&debug" 10`).
