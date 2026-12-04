@@ -1,0 +1,6 @@
+# foto personali: non vanno online
+*.jpg
+*.jpeg
+*.png
+*.heic
+!app/*.png

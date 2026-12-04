@@ -1,0 +1,667 @@
+'use strict';
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const safeEl = document.getElementById('safe');
+
+  // ---- Parametri fisica ----
+  const STEP = 1 / 120;   // passo fisso
+  const ITER = 12;        // iterazioni vincoli
+  const DAMP = 0.992;     // smorzamento
+  const GPX = 77;         // px/s^2 per ogni m/s^2 del sensore
+  const SHAKE = 2.2;      // amplificazione degli scossoni
+  const SEG = 3;          // lunghezza segmento del corpo (px logici)
+
+  // ---- Colori ----
+  const cache = new Map();
+  function col(hex) {
+    let v = cache.get(hex);
+    if (v === undefined) {
+      const n = parseInt(hex.slice(1), 16);
+      v = (0xff000000 | ((n & 255) << 16) | (n & 0xff00) | ((n >> 16) & 255)) >>> 0;
+      cache.set(hex, v);
+    }
+    return v;
+  }
+  const SKY = ['#9ccfe6', '#b5dcea', '#cfe8e8', '#e7ead9', '#f6e5c8'];
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+  // ---- Stato ----
+  let W = 0, H = 0, SCALE = 1, img, buf, bg;
+  const L = {};
+  let catIndex = 0, cat = null, P = null;
+  let sleeping = true, blink = 0, nextBlink = 3, time = 0;
+  let keyTilt = 0;
+  const motion = { active: false, sign: 0, lx: 0, ly: 9.81, sx: 0, sy: 0, init: false };
+  const isIOSPerm = typeof DeviceMotionEvent !== 'undefined' &&
+    typeof DeviceMotionEvent.requestPermission === 'function';
+
+  // ---- Primitive di disegno ----
+  function put(x, y, c) {
+    x = Math.floor(x); y = Math.floor(y);
+    if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = c;
+  }
+  function disc(cx, cy, r, c) {
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
+    const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
+    for (let y = y0; y <= y1; y++) {
+      if (y < 0 || y >= H) continue;
+      const dy = y + 0.5 - cy;
+      for (let x = x0; x <= x1; x++) {
+        if (x < 0 || x >= W) continue;
+        const dx = x + 0.5 - cx;
+        if (dx * dx + dy * dy <= r2) buf[y * W + x] = c;
+      }
+    }
+  }
+  function hash2(a, b) {
+    let n = Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+  // Disco "di pelo": righe, chiazze, pancia, ombra e luce calcolate rispetto all'asse del corpo
+  function fur(cx, cy, r, s, tx, ty, st, total) {
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
+    const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
+    for (let y = y0; y <= y1; y++) {
+      if (y < 0 || y >= H) continue;
+      const dy = y + 0.5 - cy;
+      for (let x = x0; x <= x1; x++) {
+        if (x < 0 || x >= W) continue;
+        const dx = x + 0.5 - cx;
+        if (dx * dx + dy * dy > r2) continue;
+        const lr = (dx * ty - dy * tx) / r; // -1 sinistra .. +1 destra
+        const along = s + dx * tx + dy * ty;
+        const alr = Math.abs(lr);
+        // bordi irregolari "a ciuffi", legati alla posizione lungo il corpo
+        const jag = hash2(Math.floor(along * 0.7), lr > 0 ? 1 : 2) - 0.5;
+        let c;
+        if (st.belly && alr < st.bellyW + jag * 0.16) {
+          c = lr > st.bellyW * 0.45 + jag * 0.12 ? st.bellyD : st.belly;
+        } else {
+          let pal = st;
+          if (st.patches) {
+            for (const p of st.patches) {
+              const a = (along - p.t * total) / p.ra, b = (lr - p.l) / p.rl;
+              const wob = (hash2(Math.floor(along / 2), Math.round(lr * 3)) - 0.5) * 0.6;
+              if (a * a + b * b < 1 + wob) { pal = p.pal; break; }
+            }
+          }
+          let striped = false;
+          if (pal.period) {
+            const a = along + lr * lr * pal.chev;
+            const m = ((a % pal.period) + pal.period) % pal.period;
+            striped = m < pal.sw;
+          }
+          if (lr > 0.45 + jag * 0.18) c = striped ? pal.sd : pal.d;
+          else if (lr < -0.58 + jag * 0.18) c = striped ? pal.s : pal.h;
+          else c = striped ? pal.s : pal.f;
+          // texture del pelo: ciuffi più scuri legati al corpo (si muovono con lui)
+          if (st.noise && hash2(Math.floor(along * 0.8) + 7, Math.round(lr * r * 0.8)) < st.noise)
+            c = c === pal.h ? pal.f : c === pal.f ? pal.d : c;
+        }
+        buf[y * W + x] = c;
+      }
+    }
+  }
+  // Percorre una polilinea a passi piccoli: fn(x, y, distanza, t 0..1, tangenteX, tangenteY)
+  function walk(list, fn) {
+    const lens = [];
+    let total = 0;
+    for (let i = 0; i < list.length - 1; i++) {
+      const l = Math.hypot(list[i + 1].x - list[i].x, list[i + 1].y - list[i].y);
+      lens.push(l); total += l;
+    }
+    total = total || 1;
+    let s = 0, tx = 0, ty = 1;
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i], b = list[i + 1], l = lens[i];
+      if (l > 0.001) { tx = (b.x - a.x) / l; ty = (b.y - a.y) / l; }
+      const steps = Math.max(1, Math.ceil(l / 0.6));
+      for (let k = 0; k < steps; k++) {
+        const u = k / steps;
+        fn(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, s + l * u, (s + l * u) / total, tx, ty, total);
+      }
+      s += l;
+    }
+    const e = list[list.length - 1];
+    fn(e.x, e.y, s, 1, tx, ty, total);
+  }
+  function tube(list, rf, st, outline) {
+    walk(list, (x, y, s, t) => disc(x, y, rf(t) + 1, outline));
+    // st può essere uno stile fisso o una funzione di t (per i "calzini")
+    walk(list, (x, y, s, t, tx, ty, total) =>
+      fur(x, y, rf(t), s, tx, ty, typeof st === 'function' ? st(t) : st, total));
+  }
+
+  // ---- Testo ----
+  function glyphs(str, x, y, fn) {
+    let cx = x;
+    for (const ch of str) {
+      const g = FONT[ch] || FONT[' '];
+      for (let r = 0; r < g.length; r++)
+        for (let i = 0; i < g[r].length; i++) if (g[r][i] === '#') fn(cx + i, y + r);
+      cx += g[0].length + 1;
+    }
+  }
+  function textWidth(str) {
+    let w = 0;
+    for (const ch of str) w += (FONT[ch] || FONT[' '])[0].length + 1;
+    return w - 1;
+  }
+  function drawText(str, x, y, c, outline) {
+    if (outline !== undefined)
+      glyphs(str, x, y, (px, py) => {
+        for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) put(px + ox, py + oy, outline);
+      });
+    glyphs(str, x, y, (px, py) => put(px, py, c));
+  }
+  function drawTextCentered(str, y, c, outline) {
+    drawText(str, Math.round(L.cx - textWidth(str) / 2), y, c, outline);
+  }
+
+  // ---- Sfondo: cielo, nuvole, ramo ----
+  function by(x) { return L.branchY + Math.round(Math.sin(x * 0.06 + 0.8) * 1.1); }
+
+  function cloud(x, y, s) {
+    s *= 1.4;
+    const parts = [[0, 0, 4], [5, -2, 5], [10, -1, 4], [14, 1, 3], [-4, 1, 3]];
+    for (const [dx, dy, r] of parts) disc(x + dx * s, y + dy * s + 1, r * s, col('#dcecf2'));
+    for (const [dx, dy, r] of parts) disc(x + dx * s, y + dy * s, r * s, col('#ffffff'));
+  }
+  // Foglia: base in (x0, y0), direzione ang (radianti), lunghezza len, mezza larghezza wid
+  function leaf(x0, y0, ang, len, wid) {
+    const ca = Math.cos(ang), sa = Math.sin(ang), R = Math.ceil(len + wid + 2);
+    const OUT = col('#1f3f22'), SH = col('#3d7438'), MID = col('#5b9a45'), LT = col('#7fba58'), VEIN = col('#a6d37a');
+    const shape = (dx, dy, grow) => {
+      const u = (dx * ca + dy * sa) / len, v = -dx * sa + dy * ca;
+      if (u < -grow / len || u > 1 + grow / len) return null;
+      const uu = Math.max(0, Math.min(1, u));
+      const hw = wid * Math.pow(Math.sin(Math.PI * Math.pow(uu, 0.75)), 0.85) + grow;
+      return Math.abs(v) <= hw ? { u, v, hw } : null;
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = Math.floor(y0 - R); y <= y0 + R; y++) {
+        for (let x = Math.floor(x0 - R); x <= x0 + R; x++) {
+          const dx = x + 0.5 - x0, dy = y + 0.5 - y0;
+          if (pass === 0) { if (shape(dx, dy, 0.9)) put(x, y, OUT); continue; }
+          const q = shape(dx, dy, 0);
+          if (!q) continue;
+          let c = q.v < 0 ? MID : SH;
+          if (q.v < 0 && q.v < -q.hw * 0.45 && q.u > 0.15 && q.u < 0.7) c = LT;
+          if (Math.abs(q.v) < 0.5 && q.u > 0.08 && q.u < 0.85) c = VEIN;
+          put(x, y, c);
+        }
+      }
+    }
+  }
+  // Rametto: polilinea che si assottiglia da w0 a w1
+  function twig(list, w0, w1) {
+    const O = col('#2e1d14'), MID = col('#7d5335'), HI = col('#a8784c');
+    walk(list, (x, y, s, t) => disc(x, y, w0 + (w1 - w0) * t + 1, O));
+    walk(list, (x, y, s, t) => {
+      const r = w0 + (w1 - w0) * t;
+      disc(x, y, r, MID);
+      if (r > 1.2) disc(x - r * 0.35, y - r * 0.35, r * 0.45, HI);
+    });
+  }
+  function curve(x0, y0, x1, y1, bend, n) {
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      pts.push({ x: x0 + (x1 - x0) * t + Math.sin(t * Math.PI) * bend, y: y0 + (y1 - y0) * t });
+    }
+    return pts;
+  }
+  function buildBackground() {
+    bg = new Uint32Array(W * H);
+    const keep = buf; buf = bg;
+    const sky = SKY.map(col);
+    for (let y = 0; y < H; y++) {
+      const t = (y / (H - 1)) * (sky.length - 1);
+      const i = Math.min(Math.floor(t), sky.length - 2), f = t - i;
+      for (let x = 0; x < W; x++) {
+        const th = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+        buf[y * W + x] = f > th ? sky[i + 1] : sky[i];
+      }
+    }
+    cloud(W * 0.14, H * 0.36, 1);
+    cloud(W * 0.78, H * 0.27, 0.8);
+    cloud(W * 0.72, H * 0.58, 1.1);
+    cloud(W * 0.16, H * 0.74, 0.8);
+
+    // ---- ramo ----
+    const O = col('#2e1d14'), HI = col('#c3915d'), HI2 = col('#a6774b'), MID = col('#86593a'),
+      DK = col('#683f27'), DK2 = col('#4f2f1d');
+    const hash = (n) => { n = Math.imul(n ^ (n >>> 15), 2246822519); n = Math.imul(n ^ (n >>> 13), 3266489917); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+    const DEG = Math.PI / 180;
+
+    // rametto a destra che sale, con un ramoscello secondario (disegnato prima del ramo)
+    const tx = Math.round(W * 0.8), ty = by(tx) - 2;
+    const main = curve(tx, ty, tx + 12, ty - 24, -4, 12);
+    twig(main, 2.4, 0.9);
+    const mid = main[6];
+    const side = curve(mid.x, mid.y, mid.x + 13, mid.y - 7, -2, 6);
+    twig(side, 1.4, 0.6);
+    // rametto a sinistra che pende
+    const lx = Math.round(W * 0.12), ly = by(lx) + 3;
+    const hang = curve(lx, ly, lx - 9, ly + 15, 3, 8);
+    twig(hang, 1.6, 0.7);
+
+    // ramo principale: più spesso a sinistra (verso il tronco)
+    const thick = (x) => Math.round(9 - 2.5 * (x / W));
+    for (let x = 0; x < W; x++) {
+      const top = by(x) - 4, th = thick(x);
+      for (let j = 0; j <= th; j++) {
+        const t = j / th;
+        let c = j === 0 || j === th ? O : t < 0.22 ? HI : t < 0.42 ? HI2 : t < 0.72 ? MID : t < 0.88 ? DK : DK2;
+        put(x, top + j, c);
+      }
+    }
+    // venature: tratti orizzontali di lunghezza variabile
+    for (let k = 0; k < W / 3; k++) {
+      const x0 = Math.floor(hash(k * 7 + 1) * W), len = 2 + Math.floor(hash(k * 7 + 2) * 8);
+      const rel = 0.3 + hash(k * 7 + 3) * 0.55;
+      const c = hash(k * 7 + 4) < 0.6 ? DK : DK2;
+      for (let x = x0; x < x0 + len && x < W; x++) {
+        const top = by(x) - 4, th = thick(x);
+        put(x, top + Math.round(rel * th), c);
+      }
+    }
+    // riflessi chiari sulla parte alta
+    for (let k = 0; k < W / 6; k++) {
+      const x0 = Math.floor(hash(k * 5 + 99) * W), len = 1 + Math.floor(hash(k * 5 + 98) * 4);
+      for (let x = x0; x < x0 + len && x < W; x++) put(x, by(x) - 3 + (hash(k) < 0.5 ? 0 : 1), HI);
+    }
+    // nodi
+    for (const kx of [Math.round(W * 0.3), Math.round(W * 0.93)]) {
+      const ky = by(kx) - 4 + Math.round(thick(kx) * 0.55);
+      for (const [dx, dy] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [1, 1], [0, 1], [-1, 1]]) put(kx + dx, ky + dy, DK2);
+      put(kx - 1, ky, MID); put(kx, ky, DK); put(kx + 1, ky, HI2);
+    }
+    // moncherino di un rametto spezzato
+    const sx = Math.round(W * 0.2);
+    disc(sx + 0.5, by(sx) - 5, 2, O); disc(sx + 0.5, by(sx) - 5, 1.1, HI2); put(sx, by(sx) - 6, HI);
+
+    // foglie del rametto di destra
+    const tip = main[main.length - 1];
+    leaf(tip.x, tip.y, -70 * DEG, 10, 3.2);
+    leaf(tip.x, tip.y + 1, -20 * DEG, 8, 2.8);
+    leaf(main[9].x, main[9].y, -140 * DEG, 8, 2.8);
+    leaf(main[4].x, main[4].y, -15 * DEG, 7, 2.5);
+    leaf(main[3].x, main[3].y, -160 * DEG, 6, 2.2);
+    const stip = side[side.length - 1];
+    leaf(stip.x, stip.y, -10 * DEG, 8, 2.8);
+    leaf(stip.x, stip.y, -60 * DEG, 6, 2.2);
+    leaf(side[3].x, side[3].y, 40 * DEG, 6, 2.2);
+    // foglie del rametto di sinistra (pendono)
+    const htip = hang[hang.length - 1];
+    leaf(htip.x, htip.y, 110 * DEG, 9, 3);
+    leaf(hang[5].x, hang[5].y, 30 * DEG, 7, 2.6);
+    leaf(hang[3].x, hang[3].y, 160 * DEG, 7, 2.5);
+    leaf(hang[1].x, hang[1].y, 70 * DEG, 6, 2.2);
+    // una foglia appoggiata sul ramo
+    leaf(W * 0.71, by(W * 0.71) - 4, -150 * DEG, 7, 2.5);
+    buf = keep;
+  }
+
+  // ---- Gatto ----
+  function prepCat(d) {
+    const C = {};
+    for (const k in d.colors) C[k] = col(d.colors[k]);
+    const stripes = (sd) => sd ? { period: sd.period, sw: sd.width, chev: sd.chev } : { period: 0, sw: 0, chev: 0 };
+    // stile per zampe e coda: niente pancia né chiazze
+    const limb = Object.assign({ f: C.f, s: C.s, d: C.d, sd: C.sd, h: C.h, noise: d.noise || 0 }, stripes(d.stripes));
+    // stile del corpo
+    const st = Object.assign({}, limb, {
+      belly: d.colors.belly ? C.belly : 0, bellyD: d.colors.bellyD ? C.bellyD : 0, bellyW: d.bellyW || 0.4,
+      patches: (d.patches || []).map((p) => ({
+        t: p.t, l: p.l, ra: p.ra, rl: p.rl,
+        pal: Object.assign(
+          { f: col(p.colors.f), s: col(p.colors.s), d: col(p.colors.d), sd: col(p.colors.sd), h: col(p.colors.h) },
+          stripes(p.stripes === undefined ? d.stripes : p.stripes)),
+      })),
+    });
+    const paw = { f: C.paw, s: C.paw, d: C.pawD, sd: C.pawD, h: C.paw, period: 0, sw: 0, chev: 0, noise: 0 };
+    const R = d.bodyR;
+    const rAt = (t) => {
+      const x = Math.max(0, Math.min(1, t)) * (R.length - 1);
+      const i = Math.min(R.length - 2, Math.floor(x)), f = x - i;
+      return R[i] * (1 - f) + R[i + 1] * f;
+    };
+    return Object.assign({}, d, { c: C, pal: C, st, limb, paw, rAt });
+  }
+
+  function buildCat() {
+    const d = CATS[catIndex];
+    cat = prepCat(d);
+    const pts = [], cons = [];
+    const add = (x, y, pinned, reach) => {
+      pts.push({ x, y, ox: x, oy: y, w: pinned ? 0 : 1, pin: !!pinned, reach: reach || 0 });
+      return pts.length - 1;
+    };
+    const cx = L.cx, neckY = L.headTop + 9, chestY = L.headTop + 19;
+    // 'fill': la coda deve finire sopra la scritta
+    let len = d.length === 'fill' ? (L.textY - 7 - d.tailLen * 0.9) - chestY : d.length;
+    len = Math.max(15, len);
+    const n = Math.round(len / SEG);
+
+    // corpo: collo e petto fissi (sotto la testa), il resto libero
+    const body = [add(cx, neckY, true), add(cx, chestY, true)];
+    for (let i = 1; i <= n; i++) body.push(add(cx, chestY + i * SEG, false, i * SEG));
+    cons.push([body[0], body[1], chestY - neckY, 1]);
+    for (let i = 1; i < body.length - 1; i++) cons.push([body[i], body[i + 1], SEG, 1]);
+    for (let i = 0; i < body.length - 2; i++)
+      cons.push([body[i], body[i + 2], i === 0 ? chestY - neckY + SEG : 2 * SEG, d.bend]);
+    const endY = chestY + n * SEG;
+    len = n * SEG;
+
+    // zampe posteriori
+    // la zampa parte dal fianco, dentro al corpo: aggiungiamo la parte nascosta
+    const legTot = d.legLen + cat.rAt(1) * 0.8;
+    const legN = Math.max(3, Math.round(legTot / 2.5) + 1), legSeg = legTot / (legN - 1);
+    const mkLeg = (side) => {
+      const x0 = cx + side * 4;
+      const idx = [add(x0, endY - SEG, true)];
+      for (let i = 1; i < legN; i++) idx.push(add(x0, endY - SEG + i * legSeg, false, len + i * legSeg));
+      for (let i = 0; i < legN - 1; i++) cons.push([idx[i], idx[i + 1], legSeg, 1]);
+      for (let i = 0; i < legN - 2; i++) cons.push([idx[i], idx[i + 2], 2 * legSeg, 0.35]);
+      return idx;
+    };
+    const legL = mkLeg(-1), legR = mkLeg(1);
+
+    // coda
+    const tailN = Math.max(3, Math.round(d.tailLen / SEG) + 1);
+    const tail = [add(cx, endY, true)];
+    for (let i = 1; i < tailN; i++) tail.push(add(cx + i * 0.4, endY + i * SEG, false, len + i * SEG));
+    for (let i = 0; i < tailN - 1; i++) cons.push([tail[i], tail[i + 1], SEG, 1]);
+    for (let i = 0; i < tailN - 2; i++) cons.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
+
+    P = { pts, cons, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY };
+  }
+
+  // Aggiorna i punti agganciati al corpo (radici di zampe e coda)
+  function setPin(i, x, y) { const p = P.pts[i]; p.x = p.ox = x; p.y = p.oy = y; }
+  function attach() {
+    const pts = P.pts, b = P.body, n = b.length;
+    const e = pts[b[n - 1]], h = pts[b[n - 2]], a = pts[b[n - 3]];
+    let tx = e.x - a.x, ty = e.y - a.y;
+    const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    const nx = -ty, ny = tx, off = cat.rAt(0.97) * 0.55;
+    setPin(P.legL[0], h.x + nx * off, h.y + ny * off);
+    setPin(P.legR[0], h.x - nx * off, h.y - ny * off);
+    setPin(P.tail[0], e.x, e.y);
+  }
+
+  function gravity() {
+    let gx = keyTilt, gy = 9.81;
+    if (motion.active) {
+      // se il telefono è sdraiato la gravità "sul piano" sparisce: aggiungiamo un minimo verso il basso
+      const m = Math.hypot(motion.lx, motion.ly);
+      const base = 9.81 * Math.max(0, 1 - m / 9.81) * 0.9;
+      gx = motion.lx + motion.sx * SHAKE + keyTilt;
+      gy = motion.ly + base + motion.sy * SHAKE;
+      const mag = Math.hypot(gx, gy), max = 9.81 * 4;
+      if (mag > max) { gx *= max / mag; gy *= max / mag; }
+    }
+    return [gx * GPX, gy * GPX];
+  }
+
+  function solve(c) {
+    const a = P.pts[c[0]], b = P.pts[c[1]], ws = a.w + b.w;
+    if (ws === 0) return;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6;
+    const k = ((d - c[2]) / d) * c[3] / ws;
+    a.x += dx * k * a.w; a.y += dy * k * a.w;
+    b.x -= dx * k * b.w; b.y -= dy * k * b.w;
+  }
+
+  function step(dt) {
+    const [gx, gy] = gravity();
+    const pts = P.pts, d2 = dt * dt;
+    for (const p of pts) {
+      if (p.w === 0) continue;
+      const vx = (p.x - p.ox) * DAMP, vy = (p.y - p.oy) * DAMP;
+      p.ox = p.x; p.oy = p.y;
+      p.x += vx + gx * d2; p.y += vy + gy * d2;
+    }
+    // la coda si muove un po' da sola
+    const tip = pts[P.tail[P.tail.length - 1]];
+    if (tip.w) tip.x += Math.sin(time * 2.3) * 42 * d2;
+    // punto trascinato col dito
+    if (P.grab >= 0) {
+      const g = pts[P.grab];
+      g.ox = g.x; g.oy = g.y;
+      g.x += (P.tx - g.x) * 0.5; g.y += (P.ty - g.y) * 0.5;
+    }
+    const minY = L.branchY + 5;
+    for (let k = 0; k < ITER; k++) {
+      attach();
+      for (const c of P.cons) solve(c);
+      for (const p of pts) {
+        if (p.pin) continue;
+        if (p.x < 0.5) p.x = 0.5; else if (p.x > W - 0.5) p.x = W - 0.5;
+        if (p.y < minY) p.y = minY; else if (p.y > H - 0.5) p.y = H - 0.5;
+      }
+    }
+  }
+
+  function kick(vx, vy) {
+    for (const p of P.pts) {
+      if (p.w === 0) continue;
+      const f = Math.min(1, (p.y - P.chestY) / 85); // più forte in basso
+      p.ox -= vx * f * STEP; p.oy -= vy * f * STEP;
+    }
+  }
+
+  // ---- Rendering ----
+  function drawHead(x0, y0, closed) {
+    const spr = HEADS[closed ? 'closed' : (cat.head || 'normal')];
+    for (let r = 0; r < spr.length; r++) {
+      const row = spr[r];
+      for (let i = 0; i < row.length; i++) {
+        const k = row[i];
+        if (k !== '.') put(x0 + i, y0 + r, cat.pal[k]);
+      }
+    }
+  }
+
+  function render() {
+    buf.set(bg);
+    const pts = P.pts, c = cat, O = c.c.o;
+    const map = (idx) => idx.map((i) => pts[i]);
+
+    // coda (dietro a tutto)
+    tube(map(P.tail), (t) => c.tailR[0] + (c.tailR[1] - c.tailR[0]) * t, c.limb, O);
+    // zampe posteriori: coscia più grossa, poi si assottigliano; "calzino" in fondo
+    const legStyle = (t) => (t > c.legSock ? c.paw : c.limb);
+    for (const leg of [P.legL, P.legR]) {
+      const ll = map(leg);
+      tube(ll, (t) => c.legR * (1.2 - 0.3 * t), legStyle, O);
+      const f = ll[ll.length - 1];
+      disc(f.x, f.y + 0.5, c.legR + 1.7, O);
+      disc(f.x, f.y + 0.5, c.legR + 0.7, c.c.paw);
+      disc(f.x + 1, f.y + 1, c.legR * 0.5, c.c.pawD);
+    }
+    // corpo
+    tube(map(P.body.slice(1)), c.rAt, c.st, O);
+    // braccia (statiche, dal ramo alle spalle), polso sottile e spalla più larga
+    const armStyle = (t) => (t < c.armSock ? c.paw : c.limb);
+    for (const s of [-1, 1]) {
+      const px = L.cx + s * c.pawX;
+      tube([{ x: px, y: by(px) - 2 }, { x: L.cx + s * c.shoulderX, y: L.headTop + 19 }],
+        (t) => c.armR * (0.85 + 0.4 * t), armStyle, O);
+    }
+    // testa: segue un po' l'inclinazione del corpo
+    const p5 = pts[P.body[Math.min(6, P.body.length - 1)]];
+    const off = Math.max(-2, Math.min(2, Math.round((p5.x - L.cx) / 4)));
+    drawHead(L.cx - 13 + off, L.headTop, sleeping || blink > 0 || P.grab >= 0);
+    // zampe anteriori aggrappate al ramo
+    for (const s of [-1, 1]) {
+      const px = L.cx + s * c.pawX, py = by(px) - 3;
+      disc(px, py, c.armR + 1.6, O);
+      disc(px, py, c.armR + 0.7, c.c.paw);
+      // dita: piccole tacche sul bordo inferiore della zampa
+      const bx = Math.floor(px), byy = Math.floor(py + c.armR + 0.7);
+      put(bx - 1, byy, O); put(bx + 1, byy, O);
+    }
+
+    // testi
+    const dark = col('#3d2a2a'), cream = col('#fff6e6');
+    drawTextCentered('HANG IN THERE', L.textY, dark, cream);
+    if (sleeping) {
+      if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + c.name, L.textY - 11, dark, cream);
+      for (let k = 0; k < 2; k++) {
+        const ph = (time * 0.45 + k * 0.5) % 1;
+        drawText('Z', L.cx + 23 + Math.round(ph * 7), Math.round(L.headTop + 2 - ph * 22), col('#ffffff'), O);
+      }
+    }
+    // pallini per cambiare gatto
+    const n = CATS.length;
+    for (let i = 0; i < n; i++) {
+      const x = dotX(i);
+      const cc = i === catIndex ? dark : col('#b9a48a');
+      for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) put(x + xx, L.dotsY + yy, cc);
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  function dotX(i) { return Math.round(L.cx + (i - (CATS.length - 1) / 2) * 9); }
+
+  // ---- Ciclo principale ----
+  let last = performance.now(), acc = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now; acc += dt; time += dt;
+    while (acc >= STEP) { step(STEP); acc -= STEP; }
+    if (blink > 0) blink -= dt;
+    nextBlink -= dt;
+    if (nextBlink <= 0) { blink = 0.14; nextBlink = 2 + Math.random() * 4; }
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  // ---- Layout ----
+  function resize() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const ew = Math.min(vw, vh * 0.6); // su desktop resta in formato verticale
+    SCALE = Math.max(2, Math.round(ew / 130));
+    W = Math.ceil(ew / SCALE); H = Math.ceil(vh / SCALE);
+    canvas.width = W; canvas.height = H;
+    canvas.style.width = W * SCALE + 'px'; canvas.style.height = H * SCALE + 'px';
+    img = ctx.createImageData(W, H);
+    buf = new Uint32Array(img.data.buffer);
+    const cs = getComputedStyle(safeEl);
+    const st = Math.ceil((parseFloat(cs.paddingTop) || 0) / SCALE);
+    const sb = Math.ceil((parseFloat(cs.paddingBottom) || 0) / SCALE);
+    L.cx = Math.floor(W / 2);
+    L.branchY = st + Math.max(10, Math.round(H * 0.14));
+    L.headTop = L.branchY + 5;
+    L.dotsY = H - sb - 6;
+    L.textY = L.dotsY - 13;
+    buildBackground();
+    buildCat();
+  }
+
+  function switchTo(i) {
+    const dir = i > catIndex ? 1 : -1;
+    catIndex = (i + CATS.length) % CATS.length;
+    buildCat();
+    kick(-dir * 200, 0);
+  }
+
+  // ---- Sensori ----
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    let x = -a.x, y = a.y;
+    // iOS e Android hanno segni opposti: lo deduciamo assumendo il telefono tenuto dritto
+    if (!motion.sign && Math.abs(y) > 5) motion.sign = y > 0 ? 1 : -1;
+    const s = motion.sign || (isIOSPerm ? -1 : 1);
+    x *= s; y *= s;
+    if (!motion.init) { motion.lx = x; motion.ly = y; motion.init = true; }
+    motion.lx += (x - motion.lx) * 0.12;
+    motion.ly += (y - motion.ly) * 0.12;
+    motion.sx = x - motion.lx;
+    motion.sy = y - motion.ly;
+    motion.active = true;
+  }
+  function listenMotion() { window.addEventListener('devicemotion', onMotion); }
+
+  function wake() {
+    if (!sleeping) return;
+    sleeping = false;
+    try {
+      if (isIOSPerm) {
+        DeviceMotionEvent.requestPermission()
+          .then((r) => { if (r === 'granted') listenMotion(); })
+          .catch(() => {});
+      } else listenMotion();
+    } catch (err) { /* niente sensori: resta il dito */ }
+    kick((Math.random() < 0.5 ? -1 : 1) * 150, -40);
+  }
+
+  // ---- Input ----
+  function toLogical(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / SCALE, y: (e.clientY - r.top) / SCALE };
+  }
+  let ptr = null;
+  window.addEventListener('pointerdown', (e) => {
+    const p = toLogical(e);
+    ptr = { x0: p.x, y0: p.y, x: p.x, y: p.y, handled: false };
+    if (Math.abs(p.y - L.dotsY) < 5) {
+      for (let i = 0; i < CATS.length; i++) {
+        if (Math.abs(p.x - dotX(i)) < 4) { if (i !== catIndex) switchTo(i); ptr.handled = true; return; }
+      }
+    }
+    let best = -1, bd = 16 * 16;
+    P.pts.forEach((q, i) => {
+      if (q.pin) return;
+      const dx = q.x - p.x, dy = q.y - p.y, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = i; }
+    });
+    if (best >= 0) { P.grab = best; P.pts[best].w = 0; setTarget(p); }
+  });
+  function setTarget(p) {
+    const q = P.pts[P.grab];
+    let dx = p.x - L.cx, dy = p.y - P.chestY;
+    const d = Math.hypot(dx, dy), max = q.reach + 2;
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    P.tx = L.cx + dx; P.ty = P.chestY + dy;
+  }
+  window.addEventListener('pointermove', (e) => {
+    if (!ptr) return;
+    const p = toLogical(e);
+    ptr.x = p.x; ptr.y = p.y;
+    if (P.grab >= 0) setTarget(p);
+  });
+  function release() {
+    if (P.grab >= 0) { P.pts[P.grab].w = 1; P.grab = -1; }
+    else if (ptr && !ptr.handled) {
+      const dx = ptr.x - ptr.x0, dy = ptr.y - ptr.y0;
+      if (Math.abs(dx) > W * 0.18 && Math.abs(dx) > Math.abs(dy) * 1.5) switchTo(catIndex + (dx < 0 ? 1 : -1));
+    }
+    ptr = null;
+  }
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+  window.addEventListener('click', wake);
+
+  // tastiera per provare dal PC: frecce = inclina, spazio = scossone, N = gatto successivo
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') keyTilt = -6;
+    else if (e.key === 'ArrowRight') keyTilt = 6;
+    else if (e.key === ' ') { wake(); kick((Math.random() - 0.5) * 560, -140); }
+    else if (e.key === 'n' || e.key === 'N') switchTo(catIndex + 1);
+  });
+  window.addEventListener('keyup', (e) => { if (e.key.startsWith('Arrow')) keyTilt = 0; });
+
+  // per i test: ?cat=1&awake
+  const qs = new URLSearchParams(location.search);
+  catIndex = Math.min(CATS.length - 1, parseInt(qs.get('cat'), 10) || 0);
+  if (qs.has('awake')) sleeping = false;
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
