@@ -16,9 +16,17 @@
 //   p interno orecchie
 //   I/i iride (alto/basso) · e pupilla · w riflesso · n naso · N punta naso · m bocca
 //   paw/pawD zampe · belly/bellyD pancia
+// Frasi: sotto "HANG IN THERE" compare una frase del gatto, scelta a caso a ogni apertura.
+// Maiuscole, accenti ok (À È É Ì Ò Ù), '<' = cuore. Vanno a capo da sole (max 2 righe).
+// Giorni speciali: in quella data tutti i gatti dicono quella frase.
+const SPECIAL_DAYS = [
+  { month: 12, day: 25, text: 'BUON NATALE <' },
+];
+
 const CATS = [
   {
     name: 'PEPITO',
+    phrases: ['TI ASPETTO A CASA', 'MI ALLUNGO FINO A TE'],
     length: 'fill',
     bodyR: [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 7, 7.2],
     bend: 0.05,
@@ -45,6 +53,7 @@ const CATS = [
   },
   {
     name: 'ROSITA',
+    phrases: ['TORNA PRESTO. FORSE.', 'NON MI MANCHI. TORNA.'],
     length: 58,
     bodyR: [7, 7.8, 8.2, 8.2, 8, 7.7],
     bend: 0.06,
@@ -79,6 +88,7 @@ const CATS = [
   },
   {
     name: 'PANNINO',
+    phrases: ['TI ASPETTO... ZZZ', 'TORNA, HO FAME'],
     length: 62,
     bodyR: [10, 13, 16, 17.5, 17.5, 16, 13],
     bend: 0.09,

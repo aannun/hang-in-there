@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 11;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 12;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -163,8 +163,9 @@
     let cx = x;
     for (const ch of str) {
       const g = FONT[ch] || FONT[' '];
+      const top = g.length > 5 ? y - 1 : y; // lettere accentate: l'accento sta sopra la riga
       for (let r = 0; r < g.length; r++)
-        for (let i = 0; i < g[r].length; i++) if (g[r][i] === '#') fn(cx + i, y + r);
+        for (let i = 0; i < g[r].length; i++) if (g[r][i] === '#') fn(cx + i, top + r);
       cx += g[0].length + 1;
     }
   }
@@ -556,6 +557,9 @@
     // testi
     const dark = col('#3d2a2a'), cream = col('#fff6e6');
     drawTextCentered('HANG IN THERE', L.textY, dark, cream);
+    const lines = wrap(phraseFor(catIndex)).slice(0, 2);
+    // se la frase ha meno righe dello spazio riservato, la centriamo nello spazio
+    lines.forEach((ln, k) => drawTextCentered(ln, L.phraseY + k * 8 + (L.phraseLines - lines.length) * 4, col('#7a5a48'), cream));
     if (sleeping) {
       if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + c.name, L.textY - 11, dark, cream);
       drawText(String(VERSION), W - 6, L.dotsY - 2, col('#b9a48a'));
@@ -605,9 +609,40 @@
     L.branchY = st + Math.max(10, Math.round(H * 0.14));
     L.headTop = L.branchY + 5;
     L.dotsY = H - sb - 6;
-    L.textY = L.dotsY - 13;
+    // dal basso: pallini, frase (1-2 righe), titolo
+    const lines = maxPhraseLines();
+    L.phraseLines = lines;
+    L.phraseY = L.dotsY - 6 - lines * 8;
+    L.textY = L.phraseY - (lines ? 10 : 7);
     buildBackground();
     buildCat();
+  }
+
+  // ---- Frasi ----
+  const PICKED = CATS.map((c) => (c.phrases && c.phrases.length ? c.phrases[Math.floor(Math.random() * c.phrases.length)] : ''));
+  function phraseFor(i) {
+    const now = new Date();
+    for (const d of (typeof SPECIAL_DAYS !== 'undefined' ? SPECIAL_DAYS : []))
+      if (now.getMonth() + 1 === d.month && now.getDate() === d.day) return d.text;
+    return PICKED[i];
+  }
+  // spezza la frase in righe che stanno nello schermo
+  function wrap(str) {
+    const max = W - 6, out = [];
+    let line = '';
+    for (const w of str.split(' ')) {
+      const t = line ? line + ' ' + w : w;
+      if (textWidth(t) <= max || !line) line = t;
+      else { out.push(line); line = w; }
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function maxPhraseLines() {
+    let n = 0;
+    const all = CATS.flatMap((c) => c.phrases || []).concat((typeof SPECIAL_DAYS !== 'undefined' ? SPECIAL_DAYS : []).map((d) => d.text));
+    for (const p of all) n = Math.max(n, Math.min(2, wrap(p).length));
+    return n;
   }
 
   function switchTo(i) {
