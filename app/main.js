@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 27;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 28;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -637,6 +637,23 @@
       disc(f.x + 1, f.y + 1, c.legR * 0.5, c.foot.d);
     }
     tube(map(P.body.slice(1)), c.rAt, c.bodySt, O);
+    // stampa sulla maglietta, nel punto del busto indicato (segue il corpo)
+    if (c.shirtIcon) {
+      const ic = c.shirtIcon, list = map(P.body.slice(1));
+      let total = 0;
+      for (let i = 0; i < list.length - 1; i++) total += Math.hypot(list[i + 1].x - list[i].x, list[i + 1].y - list[i].y);
+      let want = ic.t * total, i = 0;
+      for (; i < list.length - 2; i++) {
+        const l = Math.hypot(list[i + 1].x - list[i].x, list[i + 1].y - list[i].y);
+        if (want <= l) break;
+        want -= l;
+      }
+      const l = Math.hypot(list[i + 1].x - list[i].x, list[i + 1].y - list[i].y) || 1, f = Math.min(1, want / l);
+      const x = Math.round(list[i].x + (list[i + 1].x - list[i].x) * f - ic.rows[0].length / 2);
+      const y = Math.round(list[i].y + (list[i + 1].y - list[i].y) * f - ic.rows.length / 2);
+      ic.cols = ic.cols || Object.fromEntries(Object.entries(ic.pal).map(([k, v]) => [k, col(v)]));
+      ic.rows.forEach((row, r) => { for (let k = 0; k < row.length; k++) if (row[k] !== '.') put(x + k, y + r, ic.cols[row[k]]); });
+    }
     // braccia (statiche, dal ramo alle spalle), polso sottile e spalla più larga
     const armStyle = (t) => (t < c.armSock ? c.paw : c.limb);
     for (const s of [-1, 1]) {

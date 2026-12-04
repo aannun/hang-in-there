@@ -109,7 +109,7 @@ const CATS = [
     tailLen: 30, tailR: [4.2, 2.6],
   },
   {
-    // Ale: occhiali, maglietta bianca con logo NASA, jeans, scarpe scure. Niente coda.
+    // Ale: occhiali, maglietta bianca con Pepito stampato, jeans, scarpe scure. Niente coda.
     name: 'ALE',
     phrases: ['NON DIRE PAROLACCE', 'BEDDO CADDUOSO', 'E PIZZZETTE', '<<<'],
     length: 46,
@@ -120,9 +120,21 @@ const CATS = [
     head: 'human',
     noTail: true,
     waist: 0.8, // da qui in giù il busto è "pantaloni"
-    patches: [
-      { t: 0.25, l: 0, ra: 3.2, rl: 0.34, stripes: null, colors: { f: '#2f5fb3', s: '#2f5fb3', d: '#264d93', sd: '#264d93', h: '#3c6fc6' } },
-    ],
+    // stampa sulla maglietta: testina di Pepito
+    shirtIcon: {
+      t: 0.27, // posizione lungo il busto (0 = petto, 1 = fianchi)
+      rows: [
+        '.o.....o.',
+        'ofo...ofo',
+        'offoooffo',
+        'offfwfffo',
+        'ofyfwfyfo',
+        'offwwwffo',
+        '.ofwnwfo.',
+        '..ooooo..',
+      ],
+      pal: { o: '#3a3a44', f: '#7c7e87', w: '#ffffff', y: '#c7c25e', n: '#e8a0a8' },
+    },
     colors: {
       o: '#1a1210', f: '#f1f0ec', d: '#d2d0cb', h: '#ffffff', s: '#f1f0ec', sd: '#d2d0cb',
       H: '#2b1f1c', j: '#4a3630', k: '#e8b896', K: '#c9926e', r: '#e0aa86', B: '#8a6650', Q: '#735240', q: '#1f1614', G: '#7fb3d1',
