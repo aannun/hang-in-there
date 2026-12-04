@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 23;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 24;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -730,11 +730,12 @@
     // testi (fissi sullo schermo)
     const dark = col('#3d2a2a'), cream = col('#fff6e6');
     drawTextCentered('HANG IN THERE', L.textY, dark, cream);
-    const lines = wrap(phraseFor(catIndex)).slice(0, 2);
+    // la frase compare solo da svegli; mentre dormono, al suo posto lampeggia "SVEGLIA ..."
+    const lines = sleeping ? [] : wrap(phraseFor(catIndex)).slice(0, 2);
     // se la frase ha meno righe dello spazio riservato, la centriamo nello spazio
     lines.forEach((ln, k) => drawTextCentered(ln, L.phraseY + k * 8 + (L.phraseLines - lines.length) * 4, col('#7a5a48'), cream));
     if (sleeping) {
-      if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + CATS[catIndex].name, L.phraseY - 12, dark, cream);
+      if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + CATS[catIndex].name, L.phraseY + (L.phraseLines - 1) * 4, dark, cream);
       drawText(String(VERSION), W - 6, L.dotsY - 2, col('#b9a48a'));
     }
     // pallini
