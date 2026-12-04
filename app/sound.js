@@ -124,7 +124,7 @@ const SFX = (() => {
     lfo.type = 'sine'; lfo.frequency.value = 24; lg.gain.value = 0.5; am.gain.value = 0.5;
     lfo.connect(lg).connect(am.gain);
     bg.gain.value = 0;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.4, t + 0.2);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.22, t + 0.2);
     o.connect(f).connect(am).connect(bg).connect(g).connect(master);
     o.start(t); lfo.start(t);
     let next = t, inhale = false;
@@ -181,7 +181,7 @@ const SFX = (() => {
     grab(c) {
       run(() => {
         if (c.sounds && c.sounds.grab) return playFile(c.sounds.grab, 1);
-        if ((c.voice || {}).human) boing(0.4); else purrStart(c.voice || {});
+        if ((c.voice || {}).human) boing(0.22); else purrStart(c.voice || {});
       }, 'grab');
     },
     // lasciato: niente fusa (nemmeno quelle in attesa che l'audio si sblocchi)

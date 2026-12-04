@@ -141,15 +141,15 @@ const CATS = [
   {
     // Ale: occhiali, maglietta bianca con Pepito stampato, jeans, scarpe scure. Niente coda.
     name: 'ALE',
-    // "eh!": attacco brillante, tono che scende appena
+    // "mmh?": mugugno a bocca chiusa che sale, interrogativo
     voice: {
       human: true,
-      gain: 0.8,
-      len: 0.24,
-      pitch: [[0, 295], [0.5, 275], [0.8, 265], [1, 280]],
-      amp: [[0, 0], [0.08, 0.7], [0.2, 1], [0.5, 0.8], [0.8, 0.35], [1, 0]],
-      formant: [[0, 650], [1, 600]], q: 3,
-      formant2: [[0, 2300], [0.4, 1950], [1, 1800]], mix2: 1.6,
+      gain: 0.9,
+      len: 0.4,
+      lowpass: 900,
+      pitch: [[0, 260], [0.6, 280], [1, 360]],
+      amp: [[0, 0], [0.12, 0.8], [0.8, 0.8], [1, 0]],
+      formant: [[0, 300], [1, 320]], q: 2,
     },
     phrases: ['NON DIRE PAROLACCE', 'BEDDO CADDUOSO', 'E PIZZZETTE', '<<<'],
     length: 46,
