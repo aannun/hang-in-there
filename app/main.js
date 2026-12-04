@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 18;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 19;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -766,7 +766,7 @@
     const v = dt > 0 ? (camX - prev) / dt : 0;
     const a = dt > 0 ? (v - camV) / dt : 0;
     camV = v;
-    camForce += (Math.max(-1500, Math.min(1500, -a * 0.25)) - camForce) * 0.3;
+    camForce += (Math.max(-600, Math.min(600, -a * 0.1)) - camForce) * 0.3;
   }
   function goTo(i) {
     i = Math.max(0, Math.min(CATS.length - 1, i));

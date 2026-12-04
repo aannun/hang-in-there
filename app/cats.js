@@ -104,7 +104,7 @@ const CATS = [
     },
     armR: 4, pawX: 19, shoulderX: 13, armSock: 0,
     legLen: 16, legR: 4.4, legSock: 1,
-    tailLen: 21, tailR: [4.2, 2.8],
+    tailLen: 30, tailR: [4.2, 2.6],
   },
 ];
 
