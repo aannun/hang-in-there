@@ -635,7 +635,9 @@
     ptr.x = p.x; ptr.y = p.y;
     if (P.grab >= 0) setTarget(p);
   });
-  function release() {
+  function release(e) {
+    // iOS non genera 'click' su un canvas: svegliamo qui (sollevare il dito vale come gesto per i permessi)
+    if (e && e.type === 'pointerup' && sleeping) wake();
     if (P.grab >= 0) { P.pts[P.grab].w = 1; P.grab = -1; }
     else if (ptr && !ptr.handled) {
       const dx = ptr.x - ptr.x0, dy = ptr.y - ptr.y0;
