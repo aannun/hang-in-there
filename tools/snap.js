@@ -15,7 +15,7 @@ global.requestAnimationFrame = (cb) => { rafCb = cb; };
 global.setInterval = () => {};
 global.addEventListener = () => {};
 global.DeviceMotionEvent = undefined;
-const code = ['font.js', 'cats.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n');
+const code = ['font.js', 'cats.js', 'sound.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n');
 new Function(code)();
 for (let t = 0; t < secs * 1000; t += 1000 / 60) { now += 1000 / 60; const cb = rafCb; rafCb = null; cb(now); }
 fs.writeFileSync(out + '.rgba', Buffer.from(last.data.buffer));

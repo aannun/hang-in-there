@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 31;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 32;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -820,7 +820,7 @@
   }
   function goTo(i) {
     i = Math.max(0, Math.min(CATS.length - 1, i));
-    if (i !== catIndex) { catIndex = i; pickPhrase(i); }
+    if (i !== catIndex) { catIndex = i; pickPhrase(i); if (!sleeping) SFX.say(CATS[i], 0.6); }
     camTarget = i * W;
   }
 
@@ -936,6 +936,7 @@
   function wake() {
     if (!sleeping) return;
     sleeping = false;
+    SFX.say(CATS[catIndex]);
     for (let i = 0; i < CS.length; i++) { use(i); kick((Math.random() < 0.5 ? -1 : 1) * 150, -40); }
   }
 
@@ -946,6 +947,7 @@
   }
   let ptr = null, grabCat = -1;
   window.addEventListener('pointerdown', (e) => {
+    SFX.unlock();
     const p = toLogical(e);
     ptr = { x0: p.x, y0: p.y, x: p.x, y: p.y, handled: false, cam0: camX };
     if (Math.abs(p.y - L.dotsY) < 5) {
@@ -964,6 +966,7 @@
     if (best >= 0) {
       grabCat = bc; use(bc);
       P.grab = best; P.pts[best].w = 0; setTarget({ x: wx, y: p.y });
+      if (!sleeping) SFX.grab(CATS[bc]);
     } else camDrag = true; // altrimenti si trascina la camera
   });
   function setTarget(p) {
@@ -989,7 +992,7 @@
   function release(e) {
     // iOS non genera 'click' su un canvas: svegliamo qui
     if (e && e.type === 'pointerup' && sleeping) wake();
-    if (grabCat >= 0) { use(grabCat); P.pts[P.grab].w = 1; P.grab = -1; grabCat = -1; }
+    if (grabCat >= 0) { use(grabCat); P.pts[P.grab].w = 1; P.grab = -1; grabCat = -1; SFX.release(); }
     else if (camDrag && ptr) {
       const dx = ptr.x - ptr.x0, from = Math.round(ptr.cam0 / W);
       // swipe deciso = gatto successivo/precedente; altrimenti il più vicino
@@ -1004,11 +1007,11 @@
   const wakeBtn = document.getElementById('wake');
   wakeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    askMotion(); wake();
+    SFX.unlock(); askMotion(); wake();
     wakeBtn.style.display = 'none';
   });
-  window.addEventListener('click', () => { askMotion(); wake(); });
-  window.addEventListener('touchend', () => { askMotion(); wake(); });
+  window.addEventListener('click', () => { SFX.unlock(); askMotion(); wake(); });
+  window.addEventListener('touchend', () => { SFX.unlock(); askMotion(); wake(); });
 
   // tastiera per provare dal PC: frecce = inclina, spazio = scossone, N = gatto successivo
   window.addEventListener('keydown', (e) => {

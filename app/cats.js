@@ -16,6 +16,8 @@
 //   p interno orecchie
 //   I/i iride (alto/basso) · e pupilla · w riflesso · n naso · N punta naso · m bocca
 //   paw/pawD zampe · belly/bellyD pancia
+// voice     : voce sintetica { pitch, formant, len, rise, trill, purr } oppure { type: 'whistle', pitch }
+// sounds    : opzionale { wake: 'file.m4a', grab: 'file.m4a' } = versi registrati al posto di quelli sintetici
 // Frasi: sotto "HANG IN THERE" compare una frase del gatto, scelta a caso a ogni apertura.
 // Maiuscole, accenti ok (À È É Ì Ò Ù), '<' = cuore. Vanno a capo da sole (max 2 righe).
 // Giorni speciali: in quella data tutti i gatti dicono quella frase.
@@ -28,6 +30,7 @@ const COMMON_PHRASES = ['MI MANCHI', 'HO FAME', 'TORNA PRESTO', 'PUOI FARCELA'];
 const CATS = [
   {
     name: 'PEPITO',
+    voice: { pitch: 520, formant: 1500, len: 0.6 }, // miao classico
     phrases: ['LUNGO LUNGO', 'MAO MAO', "DOV'È LA MIA MAMÀ?"],
     length: 'fill',
     bodyR: [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 7, 7.2],
@@ -55,6 +58,7 @@ const CATS = [
   },
   {
     name: 'ROSITA',
+    voice: { pitch: 600, formant: 1300, len: 0.38, rise: 1.05, trill: 0.6 }, // mrr brontolone
     phrases: ['PARKOUR', 'CI SONO PRATICHE DA SBRIGARE', 'AFFARI INTERNI'],
     length: 58,
     bodyR: [7, 7.8, 8.2, 8.2, 8, 7.7],
@@ -90,6 +94,7 @@ const CATS = [
   },
   {
     name: 'PANNINO',
+    voice: { pitch: 380, formant: 1100, len: 0.9, rise: 1.1, purr: 60 }, // miao assonnato
     phrases: ['TI SOGNO', 'ZZZ', 'HAI MICA UN OMBRELLO?'],
     length: 56,
     bodyR: [9, 11.5, 14, 15.3, 15, 13, 9.5],
@@ -111,6 +116,7 @@ const CATS = [
   {
     // Ale: occhiali, maglietta bianca con Pepito stampato, jeans, scarpe scure. Niente coda.
     name: 'ALE',
+    voice: { type: 'whistle', pitch: 900 }, // fischio
     phrases: ['NON DIRE PAROLACCE', 'BEDDO CADDUOSO', 'E PIZZZETTE', '<<<'],
     length: 46,
     bodyR: [8.6, 8.8, 8.3, 7.7, 7.4, 7.6, 8],

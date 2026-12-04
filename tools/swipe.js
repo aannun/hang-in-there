@@ -13,7 +13,7 @@ global.performance = { now: () => now };
 global.requestAnimationFrame = (cb) => { rafCb = cb; };
 global.setInterval = (fn) => intervals.push(fn);
 global.addEventListener = (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); };
-new Function(['font.js', 'cats.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n'))();
+new Function(['font.js', 'cats.js', 'sound.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n'))();
 const fire = (t, x, y) => (listeners[t] || []).forEach((f) => f({ type: t, clientX: x * 3, clientY: y * 3 }));
 const step = (n = 1) => { for (let i = 0; i < n; i++) { now += 1000 / 60; rafCb(now); } intervals.forEach((f) => f()); return JSON.parse(document.title.match(/meta=(\{.*?\})/)[1]); };
 step(30);

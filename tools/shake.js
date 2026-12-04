@@ -12,7 +12,7 @@ global.performance = { now: () => now };
 global.requestAnimationFrame = (cb) => { rafCb = cb; };
 global.setInterval = (fn) => intervals.push(fn);
 global.addEventListener = (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); };
-new Function(['font.js', 'cats.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n'))();
+new Function(['font.js', 'cats.js', 'sound.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n'))();
 let minL = 1e9, minR = 1e9, Math_random = Math.random; let seed = 1; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 for (let f = 0; f < secs * 60; f++) {
   now += 1000 / 60; rafCb(now);

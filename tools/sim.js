@@ -15,7 +15,7 @@ global.requestAnimationFrame = (cb) => { rafCb = cb; };
 global.setInterval = (fn) => intervals.push(fn);
 global.addEventListener = (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); };
 global.DeviceMotionEvent = undefined;
-const code = ['font.js', 'cats.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n');
+const code = ['font.js', 'cats.js', 'sound.js', 'main.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n');
 new Function(code + '\n;globalThis.__x=1;')();
 // esegui
 const frameMs = 1000 / 60;
