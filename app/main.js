@@ -11,6 +11,7 @@
   const GPX = 77;         // px/s^2 per ogni m/s^2 del sensore
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
+  const VERSION = 6;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -377,7 +378,7 @@
     for (let i = 0; i < tailN - 1; i++) cons.push([tail[i], tail[i + 1], SEG, 1]);
     for (let i = 0; i < tailN - 2; i++) cons.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
 
-    P = { pts, cons, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY };
+    P = { pts, cons, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
   }
 
   // Aggiorna i punti agganciati al corpo (radici di zampe e coda)
@@ -443,6 +444,20 @@
         if (p.x < 0.5) p.x = 0.5; else if (p.x > W - 0.5) p.x = W - 0.5;
         if (p.y < minY) p.y = minY; else if (p.y > H - 0.5) p.y = H - 0.5;
       }
+    }
+    // passaggio finale: nessun segmento può essere più lungo del normale (il gatto si piega, non si allunga)
+    noStretch(P.body, 1, SEG);
+    attach();
+    noStretch(P.legL, 0, P.legSeg);
+    noStretch(P.legR, 0, P.legSeg);
+    noStretch(P.tail, 0, SEG);
+  }
+  function noStretch(idx, from, rest) {
+    const pts = P.pts;
+    for (let i = from + 1; i < idx.length; i++) {
+      const a = pts[idx[i - 1]], b = pts[idx[i]];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d > rest) { const k = rest / d; b.x = a.x + dx * k; b.y = a.y + dy * k; }
     }
   }
 
@@ -511,6 +526,7 @@
     drawTextCentered('HANG IN THERE', L.textY, dark, cream);
     if (sleeping) {
       if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + c.name, L.textY - 11, dark, cream);
+      drawText(String(VERSION), W - 6, L.dotsY - 2, col('#b9a48a'));
       for (let k = 0; k < 2; k++) {
         const ph = (time * 0.45 + k * 0.5) % 1;
         drawText('Z', L.cx + 23 + Math.round(ph * 7), Math.round(L.headTop + 2 - ph * 22), col('#ffffff'), O);
@@ -648,6 +664,7 @@
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
   window.addEventListener('click', wake);
+  window.addEventListener('touchend', () => { if (sleeping) wake(); });
 
   // tastiera per provare dal PC: frecce = inclina, spazio = scossone, N = gatto successivo
   window.addEventListener('keydown', (e) => {
