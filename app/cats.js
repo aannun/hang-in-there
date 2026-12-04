@@ -16,7 +16,7 @@
 //   p interno orecchie
 //   I/i iride (alto/basso) · e pupilla · w riflesso · n naso · N punta naso · m bocca
 //   paw/pawD zampe · belly/bellyD pancia
-// voice     : voce sintetica { pitch, formant, len, rise, trill, purr } oppure { type: 'whistle', pitch }
+// voice     : voce sintetica, curve nel tempo { len, pitch, amp, formant, rough, noise, ... } (vedi sound.js)
 // sounds    : opzionale { wake: 'file.m4a', grab: 'file.m4a' } = versi registrati al posto di quelli sintetici
 // Frasi: sotto "HANG IN THERE" compare una frase del gatto, scelta a caso a ogni apertura.
 // Maiuscole, accenti ok (À È É Ì Ò Ù), '<' = cuore. Vanno a capo da sole (max 2 righe).
@@ -30,7 +30,14 @@ const COMMON_PHRASES = ['MI MANCHI', 'HO FAME', 'TORNA PRESTO', 'PUOI FARCELA'];
 const CATS = [
   {
     name: 'PEPITO',
-    voice: { pitch: 520, formant: 1500, len: 0.6 }, // miao classico
+    // "mao?": tono fermo che sale alla fine, come una domanda
+    voice: {
+      gain: 1.5,
+      len: 0.5,
+      pitch: [[0, 520], [0.45, 530], [0.65, 580], [0.85, 650], [1, 670]],
+      amp: [[0, 0], [0.08, 0.8], [0.35, 0.7], [0.65, 1], [0.85, 0.45], [1, 0]],
+      formant: [[0, 1300], [0.2, 1750], [0.45, 1000], [0.75, 1500], [1, 1900]],
+    },
     phrases: ['LUNGO LUNGO', 'MAO MAO', "DOV'È LA MIA MAMÀ?"],
     length: 'fill',
     bodyR: [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 7, 7.2],
@@ -58,7 +65,16 @@ const CATS = [
   },
   {
     name: 'ROSITA',
-    voice: { pitch: 600, formant: 1300, len: 0.38, rise: 1.05, trill: 0.6 }, // mrr brontolone
+    // sbuffo: soffio, colpetto di voce, coda soffiata
+    voice: {
+      gain: 1.1,
+      len: 0.26,
+      pitch: [[0, 560], [0.3, 540], [1, 500]],
+      amp: [[0, 0], [0.12, 0], [0.17, 1], [0.27, 0.9], [0.36, 0], [1, 0]],
+      formant: [[0, 1300], [1, 1200]],
+      noise: [[0, 0], [0.05, 0.25], [0.15, 0.35], [0.3, 0.45], [0.55, 0.3], [0.8, 0.12], [1, 0]],
+      noiseHz: 3200,
+    },
     phrases: ['PARKOUR', 'CI SONO PRATICHE DA SBRIGARE', 'AFFARI INTERNI'],
     length: 58,
     bodyR: [7, 7.8, 8.2, 8.2, 8, 7.7],
@@ -94,7 +110,17 @@ const CATS = [
   },
   {
     name: 'PANNINO',
-    voice: { pitch: 380, formant: 1100, len: 0.9, rise: 1.1, purr: 60 }, // miao assonnato
+    // miao sbadigliato: parte basso e roco, sale, tiene, scende piano
+    voice: {
+      gain: 1.7,
+      len: 0.8,
+      pitch: [[0, 330], [0.2, 340], [0.3, 500], [0.55, 520], [0.8, 560], [0.95, 470], [1, 450]],
+      amp: [[0, 0], [0.08, 0.4], [0.25, 0.6], [0.55, 0.65], [0.8, 0.75], [0.95, 0.3], [1, 0]],
+      formant: [[0, 1100], [0.3, 1500], [0.6, 1400], [0.8, 1050], [1, 950]],
+      rough: [[0, 0.9], [0.25, 0.8], [0.55, 0.5], [0.7, 0.1], [1, 0]],
+      roughHz: 32,
+      purr: 60,
+    },
     phrases: ['TI SOGNO', 'ZZZ', 'HAI MICA UN OMBRELLO?'],
     length: 56,
     bodyR: [9, 11.5, 14, 15.3, 15, 13, 9.5],
@@ -116,7 +142,16 @@ const CATS = [
   {
     // Ale: occhiali, maglietta bianca con Pepito stampato, jeans, scarpe scure. Niente coda.
     name: 'ALE',
-    voice: { type: 'whistle', pitch: 900 }, // fischio
+    // "eh!": attacco brillante, tono che scende appena
+    voice: {
+      human: true,
+      gain: 0.8,
+      len: 0.24,
+      pitch: [[0, 295], [0.5, 275], [0.8, 265], [1, 280]],
+      amp: [[0, 0], [0.08, 0.7], [0.2, 1], [0.5, 0.8], [0.8, 0.35], [1, 0]],
+      formant: [[0, 650], [1, 600]], q: 3,
+      formant2: [[0, 2300], [0.4, 1950], [1, 1800]], mix2: 1.6,
+    },
     phrases: ['NON DIRE PAROLACCE', 'BEDDO CADDUOSO', 'E PIZZZETTE', '<<<'],
     length: 46,
     bodyR: [8.6, 8.8, 8.3, 7.7, 7.4, 7.6, 8],
