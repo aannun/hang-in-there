@@ -11,7 +11,8 @@
   const GPX = 77;         // px/s^2 per ogni m/s^2 del sensore
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
-  const VERSION = 6;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const STAMP = 1;        // passo di disegno lungo i tubi
+  const VERSION = 7;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -61,7 +62,7 @@
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
   }
   // Disco "di pelo": righe, chiazze, pancia, ombra e luce calcolate rispetto all'asse del corpo
-  function fur(cx, cy, r, s, tx, ty, st, total) {
+  function fur(cx, cy, r, s, tx, ty, st, total, half) {
     const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
     const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
     for (let y = y0; y <= y1; y++) {
@@ -70,9 +71,11 @@
       for (let x = x0; x <= x1; x++) {
         if (x < 0 || x >= W) continue;
         const dx = x + 0.5 - cx;
+        const proj = dx * tx + dy * ty;
+        if (half && (proj > half || proj < -half)) continue; // solo la "fetta" di questo passo
         if (dx * dx + dy * dy > r2) continue;
         const lr = (dx * ty - dy * tx) / r; // -1 sinistra .. +1 destra
-        const along = s + dx * tx + dy * ty;
+        const along = s + proj;
         const alr = Math.abs(lr);
         // bordi irregolari "a ciuffi", legati alla posizione lungo il corpo
         const jag = hash2(Math.floor(along * 0.7), lr > 0 ? 1 : 2) - 0.5;
@@ -118,21 +121,41 @@
     for (let i = 0; i < list.length - 1; i++) {
       const a = list[i], b = list[i + 1], l = lens[i];
       if (l > 0.001) { tx = (b.x - a.x) / l; ty = (b.y - a.y) / l; }
-      const steps = Math.max(1, Math.ceil(l / 0.6));
+      const steps = Math.max(1, Math.ceil(l / STAMP));
       for (let k = 0; k < steps; k++) {
         const u = k / steps;
-        fn(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, s + l * u, (s + l * u) / total, tx, ty, total);
+        fn(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, s + l * u, (s + l * u) / total, tx, ty, total, i === 0 && k === 0);
       }
       s += l;
     }
     const e = list[list.length - 1];
-    fn(e.x, e.y, s, 1, tx, ty, total);
+    fn(e.x, e.y, s, 1, tx, ty, total, true);
   }
+  // Contorno a fette (come fur ma tinta unita)
+  function discSlice(cx, cy, r, c, tx, ty, half) {
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
+    const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
+    for (let y = y0; y <= y1; y++) {
+      if (y < 0 || y >= H) continue;
+      const dy = y + 0.5 - cy;
+      for (let x = x0; x <= x1; x++) {
+        if (x < 0 || x >= W) continue;
+        const dx = x + 0.5 - cx, proj = dx * tx + dy * ty;
+        if (proj > half || proj < -half) continue;
+        if (dx * dx + dy * dy <= r2) buf[y * W + x] = c;
+      }
+    }
+  }
+  // Tubo: ogni passo dipinge solo una fetta perpendicolare (veloce); le estremità sono dischi interi (rotonde)
   function tube(list, rf, st, outline) {
-    walk(list, (x, y, s, t) => disc(x, y, rf(t) + 1, outline));
+    const half = STAMP / 2 + 0.75;
+    walk(list, (x, y, s, t, tx, ty, total, end) => {
+      if (end) disc(x, y, rf(t) + 1, outline);
+      else discSlice(x, y, rf(t) + 1, outline, tx, ty, half);
+    });
     // st può essere uno stile fisso o una funzione di t (per i "calzini")
-    walk(list, (x, y, s, t, tx, ty, total) =>
-      fur(x, y, rf(t), s, tx, ty, typeof st === 'function' ? st(t) : st, total));
+    walk(list, (x, y, s, t, tx, ty, total, end) =>
+      fur(x, y, rf(t), s, tx, ty, typeof st === 'function' ? st(t) : st, total, end ? 0 : half));
   }
 
   // ---- Testo ----
@@ -336,7 +359,7 @@
   function buildCat() {
     const d = CATS[catIndex];
     cat = prepCat(d);
-    const pts = [], cons = [];
+    const pts = [], cons = [], bends = []; // cons: lunghezze (rigide) · bends: morbidezza (una volta per passo)
     const add = (x, y, pinned, reach) => {
       pts.push({ x, y, ox: x, oy: y, w: pinned ? 0 : 1, pin: !!pinned, reach: reach || 0 });
       return pts.length - 1;
@@ -353,7 +376,7 @@
     cons.push([body[0], body[1], chestY - neckY, 1]);
     for (let i = 1; i < body.length - 1; i++) cons.push([body[i], body[i + 1], SEG, 1]);
     for (let i = 0; i < body.length - 2; i++)
-      cons.push([body[i], body[i + 2], i === 0 ? chestY - neckY + SEG : 2 * SEG, d.bend]);
+      bends.push([body[i], body[i + 2], i === 0 ? chestY - neckY + SEG : 2 * SEG, d.bend]);
     const endY = chestY + n * SEG;
     len = n * SEG;
 
@@ -366,7 +389,7 @@
       const idx = [add(x0, endY - SEG, true)];
       for (let i = 1; i < legN; i++) idx.push(add(x0, endY - SEG + i * legSeg, false, len + i * legSeg));
       for (let i = 0; i < legN - 1; i++) cons.push([idx[i], idx[i + 1], legSeg, 1]);
-      for (let i = 0; i < legN - 2; i++) cons.push([idx[i], idx[i + 2], 2 * legSeg, 0.35]);
+      for (let i = 0; i < legN - 2; i++) bends.push([idx[i], idx[i + 2], 2 * legSeg, 0.35]);
       return idx;
     };
     const legL = mkLeg(-1), legR = mkLeg(1);
@@ -376,9 +399,9 @@
     const tail = [add(cx, endY, true)];
     for (let i = 1; i < tailN; i++) tail.push(add(cx + i * 0.4, endY + i * SEG, false, len + i * SEG));
     for (let i = 0; i < tailN - 1; i++) cons.push([tail[i], tail[i + 1], SEG, 1]);
-    for (let i = 0; i < tailN - 2; i++) cons.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
+    for (let i = 0; i < tailN - 2; i++) bends.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
 
-    P = { pts, cons, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
+    P = { pts, cons, bends, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
   }
 
   // Aggiorna i punti agganciati al corpo (radici di zampe e coda)
@@ -436,6 +459,8 @@
       g.x += (P.tx - g.x) * 0.5; g.y += (P.ty - g.y) * 0.5;
     }
     const minY = L.branchY + 5;
+    attach();
+    for (const c of P.bends) solve(c);
     for (let k = 0; k < ITER; k++) {
       attach();
       for (const c of P.cons) solve(c);
@@ -445,19 +470,26 @@
         if (p.y < minY) p.y = minY; else if (p.y > H - 0.5) p.y = H - 0.5;
       }
     }
-    // passaggio finale: nessun segmento può essere più lungo del normale (il gatto si piega, non si allunga)
-    noStretch(P.body, 1, SEG);
-    attach();
-    noStretch(P.legL, 0, P.legSeg);
-    noStretch(P.legR, 0, P.legSeg);
-    noStretch(P.tail, 0, SEG);
+    // mentre lo trascini: nessun segmento può allungarsi troppo (il gatto si piega, non si stira)
+    if (P.grab >= 0) {
+      noStretch(P.body, 1, SEG);
+      attach();
+      noStretch(P.legL, 0, P.legSeg);
+      noStretch(P.legR, 0, P.legSeg);
+      noStretch(P.tail, 0, SEG);
+    }
   }
   function noStretch(idx, from, rest) {
     const pts = P.pts;
     for (let i = from + 1; i < idx.length; i++) {
       const a = pts[idx[i - 1]], b = pts[idx[i]];
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-      if (d > rest) { const k = rest / d; b.x = a.x + dx * k; b.y = a.y + dy * k; }
+      const max = rest * 1.08;
+      if (d > max) {
+        const k = max / d, nx = a.x + dx * k, ny = a.y + dy * k;
+        b.ox += (nx - b.x) * 0.5; b.oy += (ny - b.y) * 0.5; // niente "spinta" in più
+        b.x = nx; b.y = ny;
+      }
     }
   }
 
@@ -601,18 +633,30 @@
     motion.sy = y - motion.ly;
     motion.active = true;
   }
-  function listenMotion() { window.addEventListener('devicemotion', onMotion); }
+  let listening = false, motionState = 'idle'; // idle | asking | granted | denied
+  function listenMotion() {
+    if (listening) return;
+    listening = true;
+    window.addEventListener('devicemotion', onMotion);
+  }
+  // iOS accetta la richiesta solo da touchend/click: la chiamiamo da lì, e riproviamo finché non è concessa
+  function askMotion() {
+    if (motionState === 'granted' || motionState === 'asking' || motionState === 'denied') return;
+    if (!isIOSPerm) { motionState = 'granted'; listenMotion(); return; }
+    motionState = 'asking';
+    try {
+      DeviceMotionEvent.requestPermission()
+        .then((r) => {
+          motionState = r === 'granted' ? 'granted' : 'denied';
+          if (r === 'granted') listenMotion();
+        })
+        .catch(() => { motionState = 'idle'; });
+    } catch (err) { motionState = 'idle'; }
+  }
 
   function wake() {
     if (!sleeping) return;
     sleeping = false;
-    try {
-      if (isIOSPerm) {
-        DeviceMotionEvent.requestPermission()
-          .then((r) => { if (r === 'granted') listenMotion(); })
-          .catch(() => {});
-      } else listenMotion();
-    } catch (err) { /* niente sensori: resta il dito */ }
     kick((Math.random() < 0.5 ? -1 : 1) * 150, -40);
   }
 
@@ -663,8 +707,8 @@
   }
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
-  window.addEventListener('click', wake);
-  window.addEventListener('touchend', () => { if (sleeping) wake(); });
+  window.addEventListener('click', () => { askMotion(); wake(); });
+  window.addEventListener('touchend', () => { askMotion(); wake(); });
 
   // tastiera per provare dal PC: frecce = inclina, spazio = scossone, N = gatto successivo
   window.addEventListener('keydown', (e) => {
@@ -679,6 +723,11 @@
   const qs = new URLSearchParams(location.search);
   catIndex = Math.min(CATS.length - 1, parseInt(qs.get('cat'), 10) || 0);
   if (qs.has('awake')) sleeping = false;
+  if (qs.has('tilt')) keyTilt = parseFloat(qs.get('tilt')) || 0;
+  if (qs.has('debug')) setInterval(() => {
+    const e = P.pts[P.body[P.body.length - 1]];
+    document.title = 't=' + time.toFixed(2) + ' end=' + (e.x - L.cx).toFixed(1) + ',' + (e.y - P.chestY).toFixed(1) + ' g=' + gravity().map((v) => v.toFixed(0));
+  }, 250);
 
   window.addEventListener('resize', resize);
   resize();
