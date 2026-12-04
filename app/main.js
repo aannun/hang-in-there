@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 21;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 22;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -304,9 +304,14 @@
       twig(hang, 1.6, 0.7);
       hangs.push({ hang, dir });
     };
-    upTwig(at(0, 0.8), 1); upTwig(at(1, 0.22), -1); upTwig(at(2, 0.82), 1);
+    // ogni schermata ha un rametto che sale e uno che pende, su lati alterni
+    for (let k = 0; k < n; k++) {
+      const j = (hash(k * 7 + 3) - 0.5) * 0.06;
+      if (k % 2 === 0) { upTwig(at(k, 0.8 + j), 1); hangTwig(at(k, 0.12 - j), 1); }
+      else { upTwig(at(k, 0.22 + j), -1); hangTwig(at(k, 0.9 - j), -1); }
+    }
     upTwig(at(-1, 0.5), -1); upTwig(at(n, 0.45), 1);
-    hangTwig(at(0, 0.12), 1); hangTwig(at(1, 0.9), -1); hangTwig(at(-1, 0.85), 1); hangTwig(at(n, 0.2), -1);
+    hangTwig(at(-1, 0.85), 1); hangTwig(at(n, 0.2), -1);
 
     const thick = (x) => Math.round(9 - 2.5 * ((x - WX0) / WW));
     const mainBranch = () => {
