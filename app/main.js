@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 19;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 20;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -445,7 +445,13 @@
       const i = Math.min(R.length - 2, Math.floor(x)), f = x - i;
       return R[i] * (1 - f) + R[i + 1] * f;
     };
-    return Object.assign({}, d, { c: C, pal: C, st, limb, paw, rAt });
+    // pantaloni (gambe e parte bassa del busto) e scarpe, se definiti
+    const pants = d.pants ? { f: col(d.pants.f), s: col(d.pants.f), d: col(d.pants.d), sd: col(d.pants.d), h: col(d.pants.h),
+      period: 0, sw: 0, chev: 0, noise: 0 } : null;
+    const legSt = pants || limb;
+    const foot = d.shoe ? { f: col(d.shoe.f), d: col(d.shoe.d) } : { f: C.paw, d: C.pawD };
+    const bodySt = pants && d.waist ? (t) => (t > d.waist ? pants : st) : st;
+    return Object.assign({}, d, { c: C, pal: C, st, limb, paw, rAt, legSt, foot, bodySt });
   }
 
   // rende "attivo" il gatto i per le funzioni di fisica e disegno
@@ -493,6 +499,7 @@
     const tailN = Math.max(3, Math.round(d.tailLen / SEG) + 1);
     const tail = [add(cx, endY, true)];
     for (let i = 1; i < tailN; i++) tail.push(add(cx + i * 0.4, endY + i * SEG, false, len + i * SEG, d.tailR[0]));
+    if (d.noTail) for (const t of tail) pts[t].hidden = true;
     for (let i = 0; i < tailN - 1; i++) cons.push([tail[i], tail[i + 1], SEG, 1]);
     for (let i = 0; i < tailN - 2; i++) bends.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
 
@@ -613,18 +620,18 @@
   function renderBack() {
     const pts = P.pts, c = cat, O = c.c.o;
     const map = (idx) => idx.map((i) => pts[i]);
-    tube(map(P.tail), (t) => c.tailR[0] + (c.tailR[1] - c.tailR[0]) * t, c.limb, O);
+    if (!c.noTail) tube(map(P.tail), (t) => c.tailR[0] + (c.tailR[1] - c.tailR[0]) * t, c.limb, O);
     // zampe posteriori: coscia più grossa, poi si assottigliano; "calzino" in fondo
-    const legStyle = (t) => (t > c.legSock ? c.paw : c.limb);
+    const legStyle = (t) => (t > c.legSock ? c.paw : c.legSt);
     for (const leg of [P.legL, P.legR]) {
       const ll = map(leg);
       tube(ll, (t) => c.legR * (1.2 - 0.3 * t), legStyle, O);
       const f = ll[ll.length - 1];
       disc(f.x, f.y + 0.5, c.legR + 1.7, O);
-      disc(f.x, f.y + 0.5, c.legR + 0.7, c.c.paw);
-      disc(f.x + 1, f.y + 1, c.legR * 0.5, c.c.pawD);
+      disc(f.x, f.y + 0.5, c.legR + 0.7, c.foot.f);
+      disc(f.x + 1, f.y + 1, c.legR * 0.5, c.foot.d);
     }
-    tube(map(P.body.slice(1)), c.rAt, c.st, O);
+    tube(map(P.body.slice(1)), c.rAt, c.bodySt, O);
     // braccia (statiche, dal ramo alle spalle), polso sottile e spalla più larga
     const armStyle = (t) => (t < c.armSock ? c.paw : c.limb);
     for (const s of [-1, 1]) {
@@ -686,8 +693,8 @@
   }
   // testa da usare: base del gatto, eventualmente con lo sguardo verso la farfalla
   function headKey(closed) {
-    if (closed) return 'closed';
     const base = cat.head || 'normal';
+    if (closed) return HEADS[base + '_closed'] ? base + '_closed' : 'closed';
     if (!bf.active) return base;
     const dx = bf.x - CX, k = base + (dx < -10 ? '_L' : dx > 10 ? '_R' : '');
     return HEADS[k] ? k : base;
@@ -789,8 +796,8 @@
     const sb = Math.ceil((parseFloat(cs.paddingBottom) || 0) / SCALE);
     L.cx = Math.floor(W / 2);
     // in alto il titolo, sotto il ramo; in basso frase (1-2 righe) e pallini
-    L.textY = st + 7;
-    L.branchY = Math.max(L.textY + 22, st + Math.round(H * 0.14));
+    L.branchY = st + Math.max(26, Math.round(H * 0.14));
+    L.textY = Math.round((st + L.branchY - 4) / 2 - 2.5); // centrata tra bordo alto e ramo (testo alto 5)
     L.headTop = L.branchY + 5;
     L.dotsY = H - sb - 6;
     const lines = maxPhraseLines();
@@ -806,7 +813,7 @@
   const PICKED = CATS.map(() => '');
   // nuova frase a caso per il gatto i, diversa dall'ultima mostrata (se ne ha più di una)
   function pickPhrase(i) {
-    const list = CATS[i].phrases || [];
+    const list = (CATS[i].phrases || []).concat(typeof COMMON_PHRASES !== 'undefined' ? COMMON_PHRASES : []);
     if (!list.length) { PICKED[i] = ''; return; }
     let p;
     do p = list[Math.floor(Math.random() * list.length)];
@@ -833,7 +840,7 @@
   }
   function maxPhraseLines() {
     let n = 0;
-    const all = CATS.flatMap((c) => c.phrases || []).concat((typeof SPECIAL_DAYS !== 'undefined' ? SPECIAL_DAYS : []).map((d) => d.text));
+    const all = CATS.flatMap((c) => c.phrases || []).concat(typeof COMMON_PHRASES !== 'undefined' ? COMMON_PHRASES : []).concat((typeof SPECIAL_DAYS !== 'undefined' ? SPECIAL_DAYS : []).map((d) => d.text));
     for (const p of all) n = Math.max(n, Math.min(2, wrap(p).length));
     return n;
   }
@@ -902,7 +909,7 @@
     const wx = p.x + camX;
     let best = -1, bc = -1, bd = 16 * 16;
     CS.forEach((st, ci) => st.P.pts.forEach((q, i) => {
-      if (q.pin) return;
+      if (q.pin || q.hidden) return;
       const dx = q.x - wx, dy = q.y - p.y, d = dx * dx + dy * dy;
       if (d < bd) { bd = d; best = i; bc = ci; }
     }));
