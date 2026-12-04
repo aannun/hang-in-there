@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 16;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 17;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
