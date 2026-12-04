@@ -55,6 +55,8 @@ for x, y in [(12,20),(13,20),(14,20)]: g[y][x] = 'n'
 for y in range(H):
     for x in range(W):
         if g[y][x] == 'B' and (x * 5 + y * 3) % 7 == 0: g[y][x] = 'Q'
+# niente barba ai lati del labbro inferiore
+g[20][11] = 'k'; g[20][15] = 'k'
 # occhiali: montatura sottile azzurrina
 for x0 in (7, 15):
     for x in range(x0 + 1, x0 + 4):
