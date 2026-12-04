@@ -52,8 +52,8 @@ def stamp(pat,x0,y0):
         for i,ch in enumerate(row):
             if ch!='.': g[y0+j][x0+i]=ch
 # striscia bianca (blaze) dal muso alla fronte, stretta tra gli occhi: lettera 'b'
-for y in range(6,17):
-    hw=min(2.0,0.55+(y-6)*0.32) if y<16 else 2.6
+for y in range(7,17):
+    hw=min(2.0,0.55+(y-7)*0.32) if y<16 else 2.6
     for x in range(W):
         if g[y][x] in 'fdhscC' and abs(x+.5-CX)<=hw: g[y][x]='b'
 import copy
