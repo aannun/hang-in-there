@@ -12,8 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const EDGE = 3;         // distanza minima dai bordi dello schermo (px logici)
-  const VERSION = 9;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 10;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -402,14 +401,7 @@
     for (let i = 0; i < tailN - 1; i++) cons.push([tail[i], tail[i + 1], SEG, 1]);
     for (let i = 0; i < tailN - 2; i++) bends.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
 
-    // inclinazione massima: il punto più lontano (con il suo spessore) deve restare dentro lo schermo
-    let maxAng = Math.PI / 2;
-    for (const p of pts) {
-      if (p.pin || !p.reach) continue;
-      const room = W / 2 - EDGE - p.rad - 1;
-      maxAng = Math.min(maxAng, Math.asin(Math.max(0.05, Math.min(1, room / p.reach))));
-    }
-    P = { maxAng, pts, cons, bends, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
+    P = { pts, cons, bends, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
   }
 
   // Aggiorna i punti agganciati al corpo (radici di zampe e coda)
@@ -436,10 +428,7 @@
       const mag = Math.hypot(gx, gy), max = 9.81 * 4;
       if (mag > max) { gx *= max / mag; gy *= max / mag; }
     }
-    // ammorbidisce l'angolo della gravità in modo che il gatto non possa arrivare ai bordi
-    const mag = Math.hypot(gx, gy), ang = Math.atan2(gx, gy), m = P.maxAng;
-    const soft = m * Math.tanh(ang / m);
-    return [Math.sin(soft) * mag * GPX, Math.cos(soft) * mag * GPX];
+    return [gx * GPX, gy * GPX];
   }
 
   function solve(c) {
@@ -477,8 +466,8 @@
       for (const c of P.cons) solve(c);
       for (const p of pts) {
         if (p.pin) continue;
-        softWall(p);
-        if (p.y < minY) p.y = minY; else if (p.y > H - 0.5) p.y = H - 0.5;
+        // nessun limite ai lati né in fondo: se serve, il gatto esce dallo schermo
+        if (p.y < minY) p.y = minY;
       }
     }
     // mentre lo trascini: nessun segmento può allungarsi troppo (il gatto si piega, non si stira)
@@ -489,17 +478,6 @@
       noStretch(P.legR, 0, P.legSeg);
       noStretch(P.tail, 0, SEG);
     }
-  }
-  // bordo morbido: vicino ai lati il gatto viene frenato e riportato dentro, invece di sbattere
-  function softWall(p) {
-    const lo = EDGE + p.rad, hi = W - EDGE - p.rad;
-    let push = 0;
-    if (p.x < lo) push = (lo - p.x) * 0.3;
-    else if (p.x > hi) push = (hi - p.x) * 0.3;
-    if (push) { p.x += push; p.ox += push * 0.9; } // spinta dentro + assorbe la velocità verso il bordo
-    // limite rigido: nemmeno il contorno può uscire dallo schermo
-    const a = p.rad + 1.5, b = W - p.rad - 1.5;
-    if (p.x < a) { p.ox += a - p.x; p.x = a; } else if (p.x > b) { p.ox += b - p.x; p.x = b; }
   }
   function noStretch(idx, from, rest) {
     const pts = P.pts;
