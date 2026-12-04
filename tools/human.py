@@ -26,23 +26,42 @@ for y in range(H):
             g[y][x] = 'B'
         elif py > 16.6 and side > 6.4 and (x+y) & 1:
             g[y][x] = 'B'
-# capelli ricci: calotta + riccioli sul contorno
-curls = [(6.2,9.5),(5.4,6.5),(7.5,4.0),(10.5,2.6),(13.5,2.2),(16.5,2.6),(19.5,4.0),(21.6,6.5),(20.8,9.5),
-         (9,7.6),(12,8.2),(15,8.2),(18,7.6)]
+# capelli mossi: calotta bassa, piccole onde sul contorno, attaccatura irregolare
+waves = [(6.0,9.4),(5.7,7.2),(7.4,5.0),(10.0,3.9),(13.2,3.5),(16.4,3.8),(19.2,4.8),(21.2,7.0),(21.0,9.4)]
 for y in range(H):
     for x in range(W):
         px, py = x+.5, y+.5
-        cap = ell(px, py, CX, 7.2, 8.8, 5.2) and py < 10.2
-        cur = any(ell(px, py, cx, cy, 2.4, 2.2) for cx, cy in curls)
-        if cap or cur:
+        cap = ell(px, py, CX, 8.4, 8.6, 4.8) and py < 10.6
+        wav = any(ell(px, py, cx, cy, 1.9, 1.7) for cx, cy in waves)
+        if cap or wav:
             g[y][x] = 'H'
-# riccioli: qualche pixel più chiaro per dare texture
-for x, y in [(7,4),(8,4),(10,2),(11,2),(13,1),(16,2),(17,2),(19,4),(20,5),(5,6),(21,8),(9,6),(10,6),(13,6),(14,6),(17,6),(18,6),(6,9),(11,8),(15,8)]:
-    if g[y][x] == 'H': g[y][x] = 'j'
-# sopracciglia, naso, bocca
+# buchi e ciocche sull'attaccatura della fronte
+for x, y in [(8,10),(11,10),(12,10),(16,10),(19,10),(12,9)]:
+    if g[y][x] == 'H': g[y][x] = 'k'
+for x, y in [(9,10),(14,10),(15,10),(18,10)]:
+    g[y][x] = 'H'
+# variazioni di colore: ciocche ondulate più chiare e più scure
+for y in range(H):
+    for x in range(W):
+        if g[y][x] != 'H' or y >= 10: continue
+        if (x + 2 * ((y // 2) % 2) + y) % 5 == 0: g[y][x] = 'j'
+        elif (x * 3 + y * 2) % 7 == 0: g[y][x] = 'q'
+# sopracciglia, naso dritto, bocca
 for x, y in [(8,11),(9,11),(10,11),(16,11),(17,11),(18,11)]: g[y][x] = 'H'
-for x, y in [(14,15),(14,16),(13,17)]: g[y][x] = 'K'
+for x, y in [(14,16),(12,17),(14,17)]: g[y][x] = 'K'
 for x, y in [(11,19),(12,19),(13,19),(14,19),(15,19)]: g[y][x] = 'm'
+# barba: un po' di texture
+for y in range(H):
+    for x in range(W):
+        if g[y][x] == 'B' and (x * 5 + y * 3) % 7 == 0: g[y][x] = 'Q'
+# occhiali: montatura sottile azzurrina
+for x0 in (7, 15):
+    for x in range(x0 + 1, x0 + 4):
+        g[12][x] = 'G'; g[15][x] = 'G'
+    for y in (13, 14):
+        g[y][x0] = 'G'; g[y][x0 + 4] = 'G'
+for x in (12, 13, 14): g[13][x] = 'G'
+g[13][6] = 'G'; g[13][20] = 'G'
 base = g
 def variant(eyes):
     g = copy.deepcopy(base)
@@ -76,7 +95,7 @@ out += '});' + NL
 open(sys.argv[1], 'w', encoding='utf-8').write(out)
 if len(sys.argv) > 2:
     from PIL import Image
-    pal = dict(o='#1a1210', H='#2b1f1c', j='#4a3630', k='#e8b896', K='#c9926e', r='#e0aa86', B='#7a5646',
+    pal = dict(o='#1a1210', H='#2b1f1c', j='#4a3630', k='#e8b896', K='#c9926e', r='#e0aa86', B='#8a6650', Q='#735240', q='#1f1614', G='#7fb3d1',
                w='#ffffff', e='#3a2418', m='#9a5a4a')
     Z = 12; ks = list(heads)
     im = Image.new('RGB', ((W+2)*Z*len(ks), (H+2)*Z), '#bfe0ec')

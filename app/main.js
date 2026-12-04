@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 20;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 21;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -812,13 +812,18 @@
   // ---- Frasi ----
   const PICKED = CATS.map(() => '');
   // nuova frase a caso per il gatto i, diversa dall'ultima mostrata (se ne ha più di una)
+  // ultime frasi mostrate (da qualunque personaggio): scorrendo non si ripetono
+  const RECENT = [];
   function pickPhrase(i) {
     const list = (CATS[i].phrases || []).concat(typeof COMMON_PHRASES !== 'undefined' ? COMMON_PHRASES : []);
     if (!list.length) { PICKED[i] = ''; return; }
-    let p;
-    do p = list[Math.floor(Math.random() * list.length)];
-    while (list.length > 1 && p === PICKED[i]);
+    let pool = list.filter((q) => !RECENT.includes(q));
+    if (!pool.length) pool = list.filter((q) => q !== RECENT[RECENT.length - 1]);
+    if (!pool.length) pool = list;
+    const p = pool[Math.floor(Math.random() * pool.length)];
     PICKED[i] = p;
+    RECENT.push(p);
+    if (RECENT.length > 5) RECENT.shift();
   }
   function phraseFor(i) {
     const now = new Date();
