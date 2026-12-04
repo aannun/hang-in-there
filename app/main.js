@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 7;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 8;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -589,18 +589,36 @@
   }
 
   // ---- Layout ----
+  // Angolo di rotazione dello schermo (0, 90, -90/270, 180)
+  function screenAngle() {
+    const so = typeof screen !== 'undefined' && screen.orientation;
+    if (so && typeof so.angle === 'number') return so.angle;
+    return typeof window.orientation === 'number' ? window.orientation : 0;
+  }
+  let ANG = 0; // rotazione applicata al poster per tenerlo sempre "in verticale" rispetto al telefono
   function resize() {
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const a = ((Math.round(screenAngle() / 90) * 90) % 360 + 360) % 360;
+    ANG = a === 90 || a === 270 ? a : 0;
+    // in landscape il poster viene ruotato: le sue dimensioni sono quelle "in verticale" del telefono
+    const vw = ANG ? window.innerHeight : window.innerWidth;
+    const vh = ANG ? window.innerWidth : window.innerHeight;
     const ew = Math.min(vw, vh * 0.6); // su desktop resta in formato verticale
-    SCALE = Math.max(2, Math.round(ew / 130));
-    W = Math.ceil(ew / SCALE); H = Math.ceil(vh / SCALE);
+    const NS = Math.max(2, Math.round(ew / 130));
+    const NW = Math.ceil(ew / NS), NH = Math.ceil(vh / NS);
+    canvas.style.width = NW * NS + 'px'; canvas.style.height = NH * NS + 'px';
+    canvas.style.transform = 'translate(-50%, -50%) rotate(' + (-ANG) + 'deg)';
+    if (NW === W && NH === H && NS === SCALE && P) return; // stessa scena: non ricominciare da capo
+    SCALE = NS; W = NW; H = NH;
     canvas.width = W; canvas.height = H;
-    canvas.style.width = W * SCALE + 'px'; canvas.style.height = H * SCALE + 'px';
     img = ctx.createImageData(W, H);
     buf = new Uint32Array(img.data.buffer);
     const cs = getComputedStyle(safeEl);
-    const st = Math.ceil((parseFloat(cs.paddingTop) || 0) / SCALE);
-    const sb = Math.ceil((parseFloat(cs.paddingBottom) || 0) / SCALE);
+    const px = (v) => parseFloat(v) || 0;
+    // margini di sicurezza (notch, barra home) riportati al verso "verticale" del telefono
+    let top = px(cs.paddingTop), bot = px(cs.paddingBottom);
+    if (ANG === 90) { top = px(cs.paddingLeft); bot = px(cs.paddingRight); }
+    else if (ANG === 270) { top = px(cs.paddingRight); bot = px(cs.paddingLeft); }
+    const st = Math.ceil(top / SCALE), sb = Math.ceil(bot / SCALE);
     L.cx = Math.floor(W / 2);
     L.branchY = st + Math.max(10, Math.round(H * 0.14));
     L.headTop = L.branchY + 5;
@@ -618,8 +636,11 @@
   }
 
   // ---- Sensori ----
+  let lastAcc = null;
   function onMotion(e) {
     const a = e.accelerationIncludingGravity;
+    motionEvents++;
+    lastAcc = a;
     if (!a || a.x == null) return;
     let x = -a.x, y = a.y;
     // iOS e Android hanno segni opposti: lo deduciamo assumendo il telefono tenuto dritto
@@ -633,7 +654,7 @@
     motion.sy = y - motion.ly;
     motion.active = true;
   }
-  let listening = false, motionState = 'idle'; // idle | asking | granted | denied
+  let listening = false, motionState = 'idle', motionErr = '', motionEvents = 0; // stato: idle | asking | granted | denied
   function listenMotion() {
     if (listening) return;
     listening = true;
@@ -650,8 +671,8 @@
           motionState = r === 'granted' ? 'granted' : 'denied';
           if (r === 'granted') listenMotion();
         })
-        .catch(() => { motionState = 'idle'; });
-    } catch (err) { motionState = 'idle'; }
+        .catch((err) => { motionState = 'idle'; motionErr = String(err && err.message || err); });
+    } catch (err) { motionState = 'idle'; motionErr = String(err && err.message || err); }
   }
 
   function wake() {
@@ -662,8 +683,12 @@
 
   // ---- Input ----
   function toLogical(e) {
+    // coordinate del dito rispetto al centro del poster, annullando l'eventuale rotazione
     const r = canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / SCALE, y: (e.clientY - r.top) / SCALE };
+    const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const t = ANG * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+    const x = dx * c - dy * s, y = dx * s + dy * c;
+    return { x: x / SCALE + W / 2, y: y / SCALE + H / 2 };
   }
   let ptr = null;
   window.addEventListener('pointerdown', (e) => {
@@ -707,6 +732,13 @@
   }
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
+  // pulsante invisibile a tutto schermo mentre dorme: su iOS è il gesto più affidabile per i permessi
+  const wakeBtn = document.getElementById('wake');
+  wakeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    askMotion(); wake();
+    wakeBtn.style.display = 'none';
+  });
   window.addEventListener('click', () => { askMotion(); wake(); });
   window.addEventListener('touchend', () => { askMotion(); wake(); });
 
@@ -724,12 +756,26 @@
   catIndex = Math.min(CATS.length - 1, parseInt(qs.get('cat'), 10) || 0);
   if (qs.has('awake')) sleeping = false;
   if (qs.has('tilt')) keyTilt = parseFloat(qs.get('tilt')) || 0;
+  if (!sleeping) wakeBtn.style.display = 'none';
+  if (qs.has('debug') && document.getElementById('dbg')) {
+    const dbg = document.getElementById('dbg');
+    dbg.style.display = 'block';
+    setInterval(() => {
+      const a = lastAcc;
+      dbg.textContent = 'v' + VERSION + ' · iOS perm: ' + isIOSPerm + ' · stato: ' + motionState +
+        (motionErr ? ' · errore: ' + motionErr : '') + ' · eventi: ' + motionEvents +
+        (a && a.x != null ? ' · acc: ' + a.x.toFixed(1) + ', ' + a.y.toFixed(1) + ', ' + a.z.toFixed(1) : '') +
+        ' · segno: ' + motion.sign + ' · angolo: ' + ANG;
+    }, 250);
+  }
   if (qs.has('debug')) setInterval(() => {
     const e = P.pts[P.body[P.body.length - 1]];
-    document.title = 't=' + time.toFixed(2) + ' end=' + (e.x - L.cx).toFixed(1) + ',' + (e.y - P.chestY).toFixed(1) + ' g=' + gravity().map((v) => v.toFixed(0));
+    document.title = 't=' + time.toFixed(2) + ' end=' + (e.x - L.cx).toFixed(1) + ',' + (e.y - P.chestY).toFixed(1) + ' g=' + gravity().map((v) => v.toFixed(0)) +
+      ' meta=' + JSON.stringify({ W, H, cx: L.cx, chest: P.chestY });
   }, 250);
 
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 200));
   resize();
   requestAnimationFrame(frame);
 })();

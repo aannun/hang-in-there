@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path');
 const [dir, query, secs] = [process.argv[2], process.argv[3] || '', parseFloat(process.argv[4] || '5')];
 let now = 0, rafCb = null, intervals = [], listeners = {};
 const ctx = { createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} };
-const el = { getContext: () => ctx, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+const el = { getContext: () => ctx, style: {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }) };
 global.window = global;
 global.innerWidth = 390; global.innerHeight = 844;
 global.location = { search: '?' + query };
