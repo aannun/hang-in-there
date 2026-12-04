@@ -27,7 +27,7 @@ for y in range(H):
         elif py > 16.6 and side > 6.4 and (x+y) & 1:
             g[y][x] = 'B'
 # capelli mossi: calotta bassa, piccole onde sul contorno, attaccatura irregolare
-waves = [(6.0,9.4),(5.7,7.2),(7.4,5.0),(10.0,3.9),(13.2,3.5),(16.4,3.8),(19.2,4.8),(21.2,7.0),(21.0,9.4)]
+waves = [(5.9,11.4),(21.1,11.4),(6.0,9.4),(5.7,7.2),(7.4,5.0),(10.0,3.9),(13.2,3.5),(16.4,3.8),(19.2,4.8),(21.2,7.0),(21.0,9.4)]
 for y in range(H):
     for x in range(W):
         px, py = x+.5, y+.5
@@ -50,6 +50,7 @@ for y in range(H):
 for x, y in [(8,11),(9,11),(10,11),(16,11),(17,11),(18,11)]: g[y][x] = 'H'
 for x, y in [(14,16),(12,17),(14,17)]: g[y][x] = 'K'
 for x, y in [(11,19),(12,19),(13,19),(14,19),(15,19)]: g[y][x] = 'm'
+for x, y in [(12,20),(13,20),(14,20)]: g[y][x] = 'n'
 # barba: un po' di texture
 for y in range(H):
     for x in range(W):
@@ -96,7 +97,7 @@ open(sys.argv[1], 'w', encoding='utf-8').write(out)
 if len(sys.argv) > 2:
     from PIL import Image
     pal = dict(o='#1a1210', H='#2b1f1c', j='#4a3630', k='#e8b896', K='#c9926e', r='#e0aa86', B='#8a6650', Q='#735240', q='#1f1614', G='#7fb3d1',
-               w='#ffffff', e='#3a2418', m='#9a5a4a')
+               w='#ffffff', e='#3a2418', m='#5a3028', n='#c47e6c')
     Z = 12; ks = list(heads)
     im = Image.new('RGB', ((W+2)*Z*len(ks), (H+2)*Z), '#bfe0ec')
     for n, k in enumerate(ks):
