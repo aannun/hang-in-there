@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Prova suoni</title>
+<style>
+  body { font: 16px system-ui, sans-serif; background: #bfe0ec; padding: 24px; }
+  h1 { font-size: 20px; } .row { margin: 10px 0; }
+  button { font-size: 16px; padding: 10px 16px; margin: 4px; border-radius: 8px; border: 1px solid #7a5a48; background: #fff6ea; cursor: pointer; }
+</style></head>
+<body>
+<h1>Prova suoni (stesso codice dell'app)</h1>
+<p>Voce = verso al risveglio. Tieni premuto "Fusa / boing" per sentire le fusa finché tieni il dito.</p>
+<div id="list"></div>
+<script src="../app/cats.js"></script>
+<script src="../app/sound.js"></script>
+<script>
+const list = document.getElementById('list');
+CATS.forEach((c) => {
+  const row = document.createElement('div'); row.className = 'row';
+  const say = document.createElement('button'); say.textContent = c.name + ': voce';
+  say.onclick = () => { SFX.unlock(); SFX.say(c); };
+  const grab = document.createElement('button'); grab.textContent = c.name + ': fusa / boing (tieni premuto)';
+  grab.onpointerdown = () => { SFX.unlock(); SFX.grab(c); };
+  grab.onpointerup = grab.onpointerleave = () => SFX.release();
+  row.append(say, grab); list.append(row);
+});
+</script>
+</body></html>
