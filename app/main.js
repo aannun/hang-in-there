@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 28;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 31;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -649,10 +649,30 @@
         want -= l;
       }
       const l = Math.hypot(list[i + 1].x - list[i].x, list[i + 1].y - list[i].y) || 1, f = Math.min(1, want / l);
-      const x = Math.round(list[i].x + (list[i + 1].x - list[i].x) * f - ic.rows[0].length / 2);
-      const y = Math.round(list[i].y + (list[i + 1].y - list[i].y) * f - ic.rows.length / 2);
+      const w0 = ic.rows[0].length, h0 = ic.rows.length;
+      const cx = Math.round(list[i].x + (list[i + 1].x - list[i].x) * f - w0 / 2) + w0 / 2;
+      const cy = Math.round(list[i].y + (list[i + 1].y - list[i].y) * f - h0 / 2) + h0 / 2;
+      // direzione del busto (media dei segmenti vicini, per non scattare): la stampa ruota con lui
+      const a = list[Math.max(0, i - 1)], b = list[Math.min(list.length - 1, i + 2)];
+      let tx = b.x - a.x, ty = b.y - a.y; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const w = ic.rows[0].length, h = ic.rows.length, R = Math.ceil(Math.hypot(w, h) / 2) + 1;
       ic.cols = ic.cols || Object.fromEntries(Object.entries(ic.pal).map(([k, v]) => [k, col(v)]));
-      ic.rows.forEach((row, r) => { for (let k = 0; k < row.length; k++) if (row[k] !== '.') put(x + k, y + r, ic.cols[row[k]]); });
+      for (let y = Math.floor(cy - R); y <= cy + R; y++)
+        for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+          const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+          const u = Math.floor(dx * ty - dy * tx + w / 2), v = Math.floor(dx * tx + dy * ty + h / 2);
+          if (u < 0 || v < 0 || u >= w || v >= h) continue;
+          const k = ic.rows[v][u];
+          if (k !== '.') put(x, y, ic.cols[k]);
+        }
+      // i dettagli da un pixel (occhi, naso) li ristampiamo nella posizione ruotata: così non spariscono
+      for (let r = 0; r < h; r++)
+        for (let k = 0; k < w; k++) {
+          const ch = ic.rows[r][k];
+          if (!ic.keep.includes(ch)) continue;
+          const ox = k + 0.5 - w / 2, oy = r + 0.5 - h / 2;
+          put(Math.floor(cx + ox * ty + oy * tx), Math.floor(cy - ox * tx + oy * ty), ic.cols[ch]);
+        }
     }
     // braccia (statiche, dal ramo alle spalle), polso sottile e spalla più larga
     const armStyle = (t) => (t < c.armSock ? c.paw : c.limb);

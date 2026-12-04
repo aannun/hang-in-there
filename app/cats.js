@@ -134,6 +134,7 @@ const CATS = [
         '..ooooo..',
       ],
       pal: { o: '#3a3a44', f: '#7c7e87', w: '#ffffff', y: '#c7c25e', n: '#e8a0a8' },
+      keep: 'yn', // pixel singoli da non perdere quando la stampa ruota
     },
     colors: {
       o: '#1a1210', f: '#f1f0ec', d: '#d2d0cb', h: '#ffffff', s: '#f1f0ec', sd: '#d2d0cb',
