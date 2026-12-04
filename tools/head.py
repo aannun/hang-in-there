@@ -95,6 +95,16 @@ def setpx(rows,pts):
     for x,y,ch in pts: rows[y][x]=ch
     return [''.join(r) for r in rows]
 # sorrisetto storto (disattivato): pepito=setpx(pepito,[(11,18,'g'),(11,19,'m'),(16,17,'m')])
+# sguardo a sinistra / destra (per seguire la farfalla)
+EYE_L=['.oooo.','oeewIo','oeeiio','.oiio.','..oo..']
+EYE_R=['.oooo.','owIeeo','oiieeo','.oiio.','..oo..']
+SQ_L=['..ooo.','ooIIIo','oeewio','.oiio.','..oo..']
+SQ_R=['..ooo.','ooIeeo','owieeo','.oiio.','..oo..']
+SL_L=['......','.oooo.','oeewIo','.oiio.','..oo..']
+SL_R=['......','.oooo.','owIeeo','.oiio.','..oo..']
+looks={'normal_L':variant(EYE_L,EYE_L),'normal_R':variant(EYE_R,EYE_R),
+       'rosita_L':variant(EYE_L,SQ_L),'rosita_R':variant(EYE_R,SQ_R),
+       'pannino_L':variant(SL_L,SL_L),'pannino_R':variant(SL_R,SL_R)}
 g=copy.deepcopy(base)
 def stampc(pat,x0,y0):
     for j,row in enumerate(pat):
@@ -106,9 +116,10 @@ while all(ch=='.' for ch in openr[top]): top+=1
 bot=len(openr)
 while all(ch=='.' for ch in openr[bot-1]): bot-=1
 openr=openr[top:bot]; closedr=closedr[top:bot]; rosita=rosita[top:bot]; pannino=pannino[top:bot]; pepito=pepito[top:bot]
+looks={k:v[top:bot] for k,v in looks.items()}
 NL=chr(10)
 def arr(name,rows): return '  '+name+': ['+NL+''.join("    '"+r+"',"+NL for r in rows)+'  ],'+NL
-open(sys.argv[1],'w').write('const HEADS = {'+NL+arr('normal',openr)+arr('pepito',pepito)+arr('rosita',rosita)+arr('pannino',pannino)+arr('closed',closedr)+'};'+NL)
+open(sys.argv[1],'w').write('const HEADS = {'+NL+arr('normal',openr)+arr('pepito',pepito)+arr('rosita',rosita)+arr('pannino',pannino)+''.join(arr(k,v) for k,v in looks.items())+arr('closed',closedr)+'};'+NL)
 for n,r in (('head_pepito',pepito),('head',openr),('head_closed',closedr),('head_rosita',rosita),('head_pannino',pannino)):
     open(n+'.txt','w').write(NL.join(r))
 print(len(openr[0]),'x',len(openr))

@@ -8,3 +8,4 @@
 
 Parametri URL di test dell'app: `?cat=N` (gatto), `&awake` (salta il sonno), `&tilt=X` (inclinazione finta), `&debug` (stato nel titolo).
 - `shake.js`: inclina e scuote ripetutamente, riporta la distanza minima dai bordi (`node shake.js ../app "cat=0&awake&debug" 10`).
+- `swipe.js`: swipe nel vuoto, verifica che la camera arrivi sul gatto successivo, poi 60 s di gioco (`node swipe.js ../app`).

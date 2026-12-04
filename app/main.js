@@ -12,7 +12,7 @@
   const SHAKE = 2.2;      // amplificazione degli scossoni
   const SEG = 3;          // lunghezza segmento del corpo (px logici)
   const STAMP = 1;        // passo di disegno lungo i tubi
-  const VERSION = 14;      // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
+  const VERSION = 16;     // mostrata piccola mentre dorme (per capire se il telefono ha la versione nuova)
 
   // ---- Colori ----
   const cache = new Map();
@@ -29,10 +29,18 @@
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
   // ---- Stato ----
-  let W = 0, H = 0, SCALE = 1, img, buf, bg, fg; // fg: ramo principale in primo piano (0 = trasparente)
+  let W = 0, H = 0, SCALE = 1, img, buf;
+  // Il "mondo" è un ramo lungo con tutti i gatti, uno per schermata; la camera scorre tra loro.
+  // BW/BH: dimensioni del buffer su cui si sta disegnando; OFF: x del mondo che finisce in colonna 0
+  let BW = 0, BH = 0, OFF = 0;
+  let sky;            // cielo e nuvole (fermi, grandi come lo schermo)
+  let wbg, wfg;       // strati del mondo: rami e foglie / solo ramo principale (0 = trasparente)
+  let WW = 0, WX0 = 0; // larghezza e x di partenza degli strati del mondo
   const L = {};
-  let catIndex = 0, cat = null, P = null;
-  let sleeping = true, blink = 0, nextBlink = 3, time = 0;
+  let catIndex = 0, cat = null, P = null, CX = 0; // gatto "attivo" per le funzioni sotto (vedi use())
+  const CS = [];      // stato di ogni gatto: { cat, P, cx, blink, nextBlink }
+  let camX = 0, camTarget = 0, camDrag = false, camForce = 0, camV = 0;
+  let sleeping = true, time = 0;
   let keyTilt = 0;
   const motion = { active: false, sign: 0, lx: 0, ly: 9.81, sx: 0, sy: 0, init: false };
   const isIOSPerm = typeof DeviceMotionEvent !== 'undefined' &&
@@ -40,19 +48,20 @@
 
   // ---- Primitive di disegno ----
   function put(x, y, c) {
-    x = Math.floor(x); y = Math.floor(y);
-    if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = c;
+    x = Math.floor(x - OFF); y = Math.floor(y);
+    if (x >= 0 && y >= 0 && x < BW && y < BH) buf[y * BW + x] = c;
   }
   function disc(cx, cy, r, c) {
+    cx -= OFF;
     const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
     const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
     for (let y = y0; y <= y1; y++) {
-      if (y < 0 || y >= H) continue;
+      if (y < 0 || y >= BH) continue;
       const dy = y + 0.5 - cy;
       for (let x = x0; x <= x1; x++) {
-        if (x < 0 || x >= W) continue;
+        if (x < 0 || x >= BW) continue;
         const dx = x + 0.5 - cx;
-        if (dx * dx + dy * dy <= r2) buf[y * W + x] = c;
+        if (dx * dx + dy * dy <= r2) buf[y * BW + x] = c;
       }
     }
   }
@@ -63,13 +72,14 @@
   }
   // Disco "di pelo": righe, chiazze, pancia, ombra e luce calcolate rispetto all'asse del corpo
   function fur(cx, cy, r, s, tx, ty, st, total, half) {
+    cx -= OFF;
     const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
     const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
     for (let y = y0; y <= y1; y++) {
-      if (y < 0 || y >= H) continue;
+      if (y < 0 || y >= BH) continue;
       const dy = y + 0.5 - cy;
       for (let x = x0; x <= x1; x++) {
-        if (x < 0 || x >= W) continue;
+        if (x < 0 || x >= BW) continue;
         const dx = x + 0.5 - cx;
         const proj = dx * tx + dy * ty;
         if (half && (proj > half || proj < -half)) continue; // solo la "fetta" di questo passo
@@ -104,7 +114,7 @@
           if (st.noise && hash2(Math.floor(along * 0.8) + 7, Math.round(lr * r * 0.8)) < st.noise)
             c = c === pal.h ? pal.f : c === pal.f ? pal.d : c;
         }
-        buf[y * W + x] = c;
+        buf[y * BW + x] = c;
       }
     }
   }
@@ -133,16 +143,17 @@
   }
   // Contorno a fette (come fur ma tinta unita)
   function discSlice(cx, cy, r, c, tx, ty, half) {
+    cx -= OFF;
     const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
     const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r), r2 = r * r;
     for (let y = y0; y <= y1; y++) {
-      if (y < 0 || y >= H) continue;
+      if (y < 0 || y >= BH) continue;
       const dy = y + 0.5 - cy;
       for (let x = x0; x <= x1; x++) {
-        if (x < 0 || x >= W) continue;
+        if (x < 0 || x >= BW) continue;
         const dx = x + 0.5 - cx, proj = dx * tx + dy * ty;
         if (proj > half || proj < -half) continue;
-        if (dx * dx + dy * dy <= r2) buf[y * W + x] = c;
+        if (dx * dx + dy * dy <= r2) buf[y * BW + x] = c;
       }
     }
   }
@@ -238,16 +249,21 @@
     }
     return pts;
   }
+  // disegna su un buffer qualsiasi: target(buffer, larghezza, x del mondo in colonna 0)
+  function target(b, bw, off) { buf = b; BW = bw; BH = H; OFF = off; }
+
   function buildBackground() {
-    bg = new Uint32Array(W * H);
-    const keep = buf; buf = bg;
-    const sky = SKY.map(col);
+    const keep = buf;
+    // ---- cielo (fermo) ----
+    sky = new Uint32Array(W * H);
+    target(sky, W, 0);
+    const skyC = SKY.map(col);
     for (let y = 0; y < H; y++) {
-      const t = (y / (H - 1)) * (sky.length - 1);
-      const i = Math.min(Math.floor(t), sky.length - 2), f = t - i;
+      const t = (y / (H - 1)) * (skyC.length - 1);
+      const i = Math.min(Math.floor(t), skyC.length - 2), f = t - i;
       for (let x = 0; x < W; x++) {
         const th = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
-        buf[y * W + x] = f > th ? sky[i + 1] : sky[i];
+        buf[y * W + x] = f > th ? skyC[i + 1] : skyC[i];
       }
     }
     cloud(W * 0.14, H * 0.36, 1);
@@ -255,85 +271,154 @@
     cloud(W * 0.72, H * 0.58, 1.1);
     cloud(W * 0.16, H * 0.74, 0.8);
 
-    // ---- ramo ----
+    // ---- mondo: un ramo lungo, una schermata per gatto più un margine per lato ----
+    const n = CATS.length;
+    WX0 = -W; WW = (n + 2) * W;
+    wbg = new Uint32Array(WW * H);
+    wfg = new Uint32Array(WW * H);
+    target(wbg, WW, WX0);
+
     const O = col('#2e1d14'), HI = col('#c3915d'), HI2 = col('#a6774b'), MID = col('#86593a'),
       DK = col('#683f27'), DK2 = col('#4f2f1d');
     const hash = (n) => { n = Math.imul(n ^ (n >>> 15), 2246822519); n = Math.imul(n ^ (n >>> 13), 3266489917); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
     const DEG = Math.PI / 180;
+    // le decorazioni stanno lontano dalle zampe: nella schermata k usiamo solo [0, 0.3] e [0.7, 1]
+    const at = (k, f) => Math.round(k * W + f * W);
 
-    // rametto a destra che sale, con un ramoscello secondario (disegnato prima del ramo)
-    const tx = Math.round(W * 0.8), ty = by(tx) - 2;
-    const main = curve(tx, ty, tx + 12, ty - 24, -4, 12);
-    twig(main, 2.4, 0.9);
-    const mid = main[6];
-    const side = curve(mid.x, mid.y, mid.x + 13, mid.y - 7, -2, 6);
-    twig(side, 1.4, 0.6);
-    // rametto a sinistra che pende
-    const lx = Math.round(W * 0.12), ly = by(lx) + 3;
-    const hang = curve(lx, ly, lx - 9, ly + 15, 3, 8);
-    twig(hang, 1.6, 0.7);
+    // rametto che sale (dir 1 = verso destra, -1 = verso sinistra), con un ramoscello e foglie
+    const upTwigs = [];
+    const upTwig = (x, dir) => {
+      const ty = by(x) - 2;
+      const main = curve(x, ty, x + 12 * dir, ty - 24, -4 * dir, 12);
+      twig(main, 2.4, 0.9);
+      const mid = main[6];
+      const side = curve(mid.x, mid.y, mid.x + 13 * dir, mid.y - 7, -2 * dir, 6);
+      twig(side, 1.4, 0.6);
+      upTwigs.push({ main, side, dir });
+    };
+    // rametto che pende
+    const hangs = [];
+    const hangTwig = (x, dir) => {
+      const ly = by(x) + 3;
+      const hang = curve(x, ly, x - 9 * dir, ly + 15, 3 * dir, 8);
+      twig(hang, 1.6, 0.7);
+      hangs.push({ hang, dir });
+    };
+    upTwig(at(0, 0.8), 1); upTwig(at(1, 0.22), -1); upTwig(at(2, 0.82), 1);
+    upTwig(at(-1, 0.5), -1); upTwig(at(n, 0.45), 1);
+    hangTwig(at(0, 0.12), 1); hangTwig(at(1, 0.9), -1); hangTwig(at(-1, 0.85), 1); hangTwig(at(n, 0.2), -1);
 
+    const thick = (x) => Math.round(9 - 2.5 * ((x - WX0) / WW));
     const mainBranch = () => {
       // ramo principale: più spesso a sinistra (verso il tronco)
-      const thick = (x) => Math.round(9 - 2.5 * (x / W));
-      for (let x = 0; x < W; x++) {
+      for (let x = WX0; x < WX0 + WW; x++) {
         const top = by(x) - 4, th = thick(x);
         for (let j = 0; j <= th; j++) {
           const t = j / th;
-          let c = j === 0 || j === th ? O : t < 0.22 ? HI : t < 0.42 ? HI2 : t < 0.72 ? MID : t < 0.88 ? DK : DK2;
+          const c = j === 0 || j === th ? O : t < 0.22 ? HI : t < 0.42 ? HI2 : t < 0.72 ? MID : t < 0.88 ? DK : DK2;
           put(x, top + j, c);
         }
       }
       // venature: tratti orizzontali di lunghezza variabile
-      for (let k = 0; k < W / 3; k++) {
-        const x0 = Math.floor(hash(k * 7 + 1) * W), len = 2 + Math.floor(hash(k * 7 + 2) * 8);
+      for (let k = 0; k < WW / 3; k++) {
+        const x0 = WX0 + Math.floor(hash(k * 7 + 1) * WW), len = 2 + Math.floor(hash(k * 7 + 2) * 8);
         const rel = 0.3 + hash(k * 7 + 3) * 0.55;
         const c = hash(k * 7 + 4) < 0.6 ? DK : DK2;
-        for (let x = x0; x < x0 + len && x < W; x++) {
-          const top = by(x) - 4, th = thick(x);
-          put(x, top + Math.round(rel * th), c);
-        }
+        for (let x = x0; x < x0 + len; x++) put(x, by(x) - 4 + Math.round(rel * thick(x)), c);
       }
       // riflessi chiari sulla parte alta
-      for (let k = 0; k < W / 6; k++) {
-        const x0 = Math.floor(hash(k * 5 + 99) * W), len = 1 + Math.floor(hash(k * 5 + 98) * 4);
-        for (let x = x0; x < x0 + len && x < W; x++) put(x, by(x) - 3 + (hash(k) < 0.5 ? 0 : 1), HI);
+      for (let k = 0; k < WW / 6; k++) {
+        const x0 = WX0 + Math.floor(hash(k * 5 + 99) * WW), len = 1 + Math.floor(hash(k * 5 + 98) * 4);
+        for (let x = x0; x < x0 + len; x++) put(x, by(x) - 3 + (hash(k) < 0.5 ? 0 : 1), HI);
       }
       // nodi
-      for (const kx of [Math.round(W * 0.3), Math.round(W * 0.93)]) {
-        const ky = by(kx) - 4 + Math.round(thick(kx) * 0.55);
+      for (let k = -1; k <= n; k++) for (const f of [0.27, 0.93]) {
+        const kx = at(k, f), ky = by(kx) - 4 + Math.round(thick(kx) * 0.55);
         for (const [dx, dy] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [1, 1], [0, 1], [-1, 1]]) put(kx + dx, ky + dy, DK2);
         put(kx - 1, ky, MID); put(kx, ky, DK); put(kx + 1, ky, HI2);
       }
-      // moncherino di un rametto spezzato
-      const sx = Math.round(W * 0.2);
-      disc(sx + 0.5, by(sx) - 5, 2, O); disc(sx + 0.5, by(sx) - 5, 1.1, HI2); put(sx, by(sx) - 6, HI);
+      // moncherini di rametti spezzati
+      for (const sx of [at(0, 0.2), at(1, 0.78), at(2, 0.25)]) {
+        disc(sx + 0.5, by(sx) - 5, 2, O); disc(sx + 0.5, by(sx) - 5, 1.1, HI2); put(sx, by(sx) - 6, HI);
+      }
     };
     mainBranch();
     // copia del ramo su uno strato a parte: va disegnato davanti alle braccia
-    fg = new Uint32Array(W * H);
-    const keepBg = buf; buf = fg; mainBranch(); buf = keepBg;
+    target(wfg, WW, WX0); mainBranch(); target(wbg, WW, WX0);
 
-    // foglie del rametto di destra
-    const tip = main[main.length - 1];
-    leaf(tip.x, tip.y, -70 * DEG, 10, 3.2);
-    leaf(tip.x, tip.y + 1, -20 * DEG, 8, 2.8);
-    leaf(main[9].x, main[9].y, -140 * DEG, 8, 2.8);
-    leaf(main[4].x, main[4].y, -15 * DEG, 7, 2.5);
-    leaf(main[3].x, main[3].y, -160 * DEG, 6, 2.2);
-    const stip = side[side.length - 1];
-    leaf(stip.x, stip.y, -10 * DEG, 8, 2.8);
-    leaf(stip.x, stip.y, -60 * DEG, 6, 2.2);
-    leaf(side[3].x, side[3].y, 40 * DEG, 6, 2.2);
-    // foglie del rametto di sinistra (pendono)
-    const htip = hang[hang.length - 1];
-    leaf(htip.x, htip.y, 110 * DEG, 9, 3);
-    leaf(hang[5].x, hang[5].y, 30 * DEG, 7, 2.6);
-    leaf(hang[3].x, hang[3].y, 160 * DEG, 7, 2.5);
-    leaf(hang[1].x, hang[1].y, 70 * DEG, 6, 2.2);
-    // una foglia appoggiata sul ramo
-    leaf(W * 0.71, by(W * 0.71) - 4, -150 * DEG, 7, 2.5);
-    buf = keep;
+    // foglie (specchiate per i rametti che vanno a sinistra)
+    for (const { main, side, dir } of upTwigs) {
+      const A = (deg) => (dir > 0 ? deg * DEG : Math.PI - deg * DEG);
+      const tip = main[main.length - 1];
+      leaf(tip.x, tip.y, A(-70), 10, 3.2);
+      leaf(tip.x, tip.y + 1, A(-20), 8, 2.8);
+      leaf(main[9].x, main[9].y, A(-140), 8, 2.8);
+      leaf(main[4].x, main[4].y, A(-15), 7, 2.5);
+      leaf(main[3].x, main[3].y, A(-160), 6, 2.2);
+      const stip = side[side.length - 1];
+      leaf(stip.x, stip.y, A(-10), 8, 2.8);
+      leaf(stip.x, stip.y, A(-60), 6, 2.2);
+      leaf(side[3].x, side[3].y, A(40), 6, 2.2);
+    }
+    for (const { hang, dir } of hangs) {
+      const A = (deg) => (dir > 0 ? deg * DEG : Math.PI - deg * DEG);
+      const htip = hang[hang.length - 1];
+      leaf(htip.x, htip.y, A(110), 9, 3);
+      leaf(hang[5].x, hang[5].y, A(30), 7, 2.6);
+      leaf(hang[3].x, hang[3].y, A(160), 7, 2.5);
+      leaf(hang[1].x, hang[1].y, A(70), 6, 2.2);
+    }
+    // foglie appoggiate sul ramo
+    for (const [k, f, dir] of [[0, 0.71, 1], [1, 0.27, -1], [2, 0.75, 1]]) {
+      const x = at(k, f);
+      leaf(x, by(x) - 4, dir > 0 ? -150 * DEG : -30 * DEG, 7, 2.5);
+    }
+    // righe occupate dagli strati (per copiarli più in fretta)
+    const rows = (layer) => {
+      let lo = H, hi = -1;
+      for (let y = 0; y < H; y++) for (let x = 0; x < WW; x++) if (layer[y * WW + x]) { lo = Math.min(lo, y); hi = y; break; }
+      return [lo, hi];
+    };
+    wbg.rows = rows(wbg); wfg.rows = rows(wfg);
+    buildHills();
+    target(keep, W, 0);
+  }
+  // copia uno strato largo lw sullo schermo; x0 = colonna dello strato che va in colonna 0
+  function blitL(layer, lw, x0) {
+    const [lo, hi] = layer.rows;
+    for (let y = Math.max(0, lo); y <= hi; y++) {
+      const row = y * lw, srow = y * W;
+      for (let x = 0; x < W; x++) {
+        const bx = x0 + x;
+        if (bx < 0 || bx >= lw) continue;
+        const v = layer[row + bx];
+        if (v) buf[srow + x] = v;
+      }
+    }
+  }
+  function blit(layer) { blitL(layer, WW, Math.round(camX) - WX0); }
+  function layerRows(layer, lw) {
+    let lo = H, hi = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < lw; x++) if (layer[y * lw + x]) { lo = Math.min(lo, y); hi = y; break; }
+    return [lo, hi];
+  }
+  // ---- colline lontane: due piani che scorrono più lenti del ramo (parallasse) ----
+  const HILLS = [
+    { k: 0.12, top: 0.68, amp: 7, f: [0.045, 0.11], c: '#d3e3dc', e: '#e2ece4' },
+    { k: 0.28, top: 0.79, amp: 6, f: [0.06, 0.15], c: '#bdd6c2', e: '#cfe2d2' },
+  ];
+  let hills = [];
+  function buildHills() {
+    hills = HILLS.map((h, n) => {
+      const lw = W + Math.ceil((CATS.length + 1) * W * h.k) + 4;
+      const layer = new Uint32Array(lw * H), c = col(h.c), e = col(h.e);
+      for (let x = 0; x < lw; x++) {
+        const y0 = Math.round(H * h.top + Math.sin(x * h.f[0] + n * 2) * h.amp + Math.sin(x * h.f[1] + n) * h.amp * 0.4);
+        for (let y = Math.max(0, y0); y < H; y++) layer[y * lw + x] = y === y0 || (y === y0 + 1 && (x & 1)) ? e : c;
+      }
+      layer.rows = layerRows(layer, lw);
+      return { layer, lw, k: h.k, x0: Math.ceil(W * h.k) + 2 };
+    });
   }
 
   // ---- Gatto ----
@@ -363,17 +448,20 @@
     return Object.assign({}, d, { c: C, pal: C, st, limb, paw, rAt });
   }
 
-  function buildCat() {
-    const d = CATS[catIndex];
+  // rende "attivo" il gatto i per le funzioni di fisica e disegno
+  function use(i) { const c = CS[i]; cat = c.cat; P = c.P; CX = c.cx; }
+
+  function buildCat(i) {
+    const d = CATS[i];
     cat = prepCat(d);
     const pts = [], cons = [], bends = []; // cons: lunghezze (rigide) · bends: morbidezza (una volta per passo)
     const add = (x, y, pinned, reach, rad) => {
       pts.push({ x, y, ox: x, oy: y, w: pinned ? 0 : 1, pin: !!pinned, reach: reach || 0, rad: rad || 0 });
       return pts.length - 1;
     };
-    const cx = L.cx, neckY = L.headTop + 9, chestY = L.headTop + 19;
-    // 'fill': la coda deve finire sopra la scritta
-    let len = d.length === 'fill' ? (L.textY - 7 - d.tailLen * 0.9) - chestY : d.length;
+    const cx = i * W + Math.floor(W / 2), neckY = L.headTop + 9, chestY = L.headTop + 19; // centro del gatto nel mondo
+    // 'fill': la coda deve finire sopra la frase in basso
+    let len = d.length === 'fill' ? (L.phraseY - 7 - d.tailLen * 0.9) - chestY : d.length;
     len = Math.max(15, len);
     const n = Math.round(len / SEG);
 
@@ -409,6 +497,7 @@
     for (let i = 0; i < tailN - 2; i++) bends.push([tail[i], tail[i + 2], 2 * SEG, 0.04]);
 
     P = { pts, cons, bends, body, legL, legR, tail, grab: -1, tx: 0, ty: 0, chestY, legSeg };
+    CS[i] = { cat, P, cx, blink: 0, nextBlink: 1 + Math.random() * 4 };
   }
 
   // Aggiorna i punti agganciati al corpo (radici di zampe e coda)
@@ -435,7 +524,7 @@
       const mag = Math.hypot(gx, gy), max = 9.81 * 4;
       if (mag > max) { gx *= max / mag; gy *= max / mag; }
     }
-    return [gx * GPX, gy * GPX];
+    return [gx * GPX + camForce, gy * GPX];
   }
 
   function solve(c) {
@@ -510,7 +599,7 @@
 
   // ---- Rendering ----
   function drawHead(x0, y0, closed) {
-    const spr = HEADS[closed ? 'closed' : (cat.head || 'normal')];
+    const spr = HEADS[headKey(closed)];
     for (let r = 0; r < spr.length; r++) {
       const row = spr[r];
       for (let i = 0; i < row.length; i++) {
@@ -520,12 +609,10 @@
     }
   }
 
-  function render() {
-    buf.set(bg);
+  // dietro al ramo: coda, zampe posteriori, corpo, braccia
+  function renderBack() {
     const pts = P.pts, c = cat, O = c.c.o;
     const map = (idx) => idx.map((i) => pts[i]);
-
-    // coda (dietro a tutto)
     tube(map(P.tail), (t) => c.tailR[0] + (c.tailR[1] - c.tailR[0]) * t, c.limb, O);
     // zampe posteriori: coscia più grossa, poi si assottigliano; "calzino" in fondo
     const legStyle = (t) => (t > c.legSock ? c.paw : c.limb);
@@ -537,48 +624,109 @@
       disc(f.x, f.y + 0.5, c.legR + 0.7, c.c.paw);
       disc(f.x + 1, f.y + 1, c.legR * 0.5, c.c.pawD);
     }
-    // corpo
     tube(map(P.body.slice(1)), c.rAt, c.st, O);
     // braccia (statiche, dal ramo alle spalle), polso sottile e spalla più larga
     const armStyle = (t) => (t < c.armSock ? c.paw : c.limb);
     for (const s of [-1, 1]) {
-      const px = L.cx + s * c.pawX;
-      tube([{ x: px, y: by(px) - 2 }, { x: L.cx + s * c.shoulderX, y: L.headTop + 19 }],
+      const px = CX + s * c.pawX;
+      tube([{ x: px, y: by(px) - 2 }, { x: CX + s * c.shoulderX, y: L.headTop + 19 }],
         (t) => c.armR * (0.85 + 0.4 * t), armStyle, O);
     }
-    // il ramo passa davanti alle braccia (le zampe poi si appoggiano sopra)
-    for (let i = 0; i < fg.length; i++) if (fg[i]) buf[i] = fg[i];
-    // testa: segue un po' l'inclinazione del corpo
+  }
+  // davanti al ramo: testa, zampe aggrappate, "Z" del sonno
+  function renderFront(st) {
+    const pts = P.pts, c = cat, O = c.c.o;
     const p5 = pts[P.body[Math.min(6, P.body.length - 1)]];
-    const off = Math.max(-2, Math.min(2, Math.round((p5.x - L.cx) / 4)));
-    drawHead(L.cx - 13 + off, L.headTop, sleeping || blink > 0 || P.grab >= 0);
-    // zampe anteriori aggrappate al ramo
+    const off = Math.max(-2, Math.min(2, Math.round((p5.x - CX) / 4)));
+    drawHead(CX - 13 + off, L.headTop, sleeping || st.blink > 0 || P.grab >= 0);
     for (const s of [-1, 1]) {
-      const px = L.cx + s * c.pawX, py = by(px) - 3;
+      const px = CX + s * c.pawX, py = by(px) - 3;
       disc(px, py, c.armR + 1.6, O);
       disc(px, py, c.armR + 0.7, c.c.paw);
       // dita: piccole tacche sul bordo inferiore della zampa
       const bx = Math.floor(px), byy = Math.floor(py + c.armR + 0.7);
       put(bx - 1, byy, O); put(bx + 1, byy, O);
     }
+    if (sleeping) for (let k = 0; k < 2; k++) {
+      const ph = (time * 0.45 + k * 0.5 + st.cx * 0.013) % 1;
+      drawText('Z', CX + 23 + Math.round(ph * 7), Math.round(L.headTop + 2 - ph * 22), col('#ffffff'), O);
+    }
+  }
+  // ---- Farfalla: ogni tanto attraversa la scena, i gatti la seguono con gli occhi ----
+  const BF = {
+    a: ['.oo.oo.', 'oYybyYo', 'oyybyyo', '.oybyo.', '..o.o..'],
+    b: ['..o.o..', '..YbY..', '..yby..', '...b...', '.......'],
+    pal: { o: '#3a2418', y: '#f2a33a', Y: '#ffd27a', b: '#3a2418' },
+  };
+  const bf = { active: false, x: 0, y0: 0, t: 0, dir: 1, next: 6 };
+  function updateButterfly(dt) {
+    if (sleeping) return;
+    if (!bf.active) {
+      bf.next -= dt;
+      if (bf.next > 0) return;
+      bf.active = true; bf.t = 0;
+      bf.dir = Math.random() < 0.5 ? 1 : -1;
+      bf.x = bf.dir > 0 ? camX - 8 : camX + W + 8;
+      bf.y0 = L.branchY + 25 + Math.random() * (H * 0.6 - L.branchY - 25);
+      return;
+    }
+    bf.t += dt;
+    bf.x += bf.dir * 20 * dt;
+    if (bf.x < camX - 20 || bf.x > camX + W + 20 || bf.t > 25) { bf.active = false; bf.next = 15 + Math.random() * 20; }
+  }
+  function drawButterfly() {
+    if (!bf.active) return;
+    const spr = Math.floor(bf.t * 9) % 2 ? BF.b : BF.a;
+    const y = bf.y0 + Math.sin(bf.t * 1.7) * 10 + Math.sin(bf.t * 5.3) * 2;
+    for (let r = 0; r < spr.length; r++)
+      for (let i = 0; i < spr[r].length; i++) {
+        const k = spr[r][i];
+        if (k !== '.') put(bf.x - 3 + i, y - 2 + r, col(BF.pal[k]));
+      }
+  }
+  // testa da usare: base del gatto, eventualmente con lo sguardo verso la farfalla
+  function headKey(closed) {
+    if (closed) return 'closed';
+    const base = cat.head || 'normal';
+    if (!bf.active) return base;
+    const dx = bf.x - CX, k = base + (dx < -10 ? '_L' : dx > 10 ? '_R' : '');
+    return HEADS[k] ? k : base;
+  }
 
-    // testi
+  // il gatto i è (almeno in parte) nell'inquadratura?
+  function visible(i) {
+    let lo = 1e9, hi = -1e9;
+    for (const p of CS[i].P.pts) { if (p.x < lo) lo = p.x; if (p.x > hi) hi = p.x; }
+    lo = Math.min(lo, CS[i].cx - 30) - 25; hi = Math.max(hi, CS[i].cx + 30) + 25;
+    return hi >= camX && lo <= camX + W;
+  }
+
+  function render() {
+    target(img.buf32, W, 0);
+    buf.set(sky);
+    for (const h of hills) blitL(h.layer, h.lw, h.x0 + Math.round(camX * h.k));
+    blit(wbg);
+    const vis = CS.map((_, i) => visible(i));
+    OFF = Math.round(camX); // da qui si disegna in coordinate del mondo
+    CS.forEach((st, i) => { if (vis[i]) { use(i); renderBack(); } });
+    OFF = 0; blit(wfg); // il ramo passa davanti alle braccia
+    OFF = Math.round(camX);
+    CS.forEach((st, i) => { if (vis[i]) { use(i); renderFront(st); } });
+    drawButterfly();
+    OFF = 0;
+
+    // testi (fissi sullo schermo)
     const dark = col('#3d2a2a'), cream = col('#fff6e6');
     drawTextCentered('HANG IN THERE', L.textY, dark, cream);
     const lines = wrap(phraseFor(catIndex)).slice(0, 2);
     // se la frase ha meno righe dello spazio riservato, la centriamo nello spazio
     lines.forEach((ln, k) => drawTextCentered(ln, L.phraseY + k * 8 + (L.phraseLines - lines.length) * 4, col('#7a5a48'), cream));
     if (sleeping) {
-      if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + c.name, L.textY - 11, dark, cream);
+      if (time % 1.2 < 0.8) drawTextCentered('SVEGLIA ' + CATS[catIndex].name, L.phraseY - 12, dark, cream);
       drawText(String(VERSION), W - 6, L.dotsY - 2, col('#b9a48a'));
-      for (let k = 0; k < 2; k++) {
-        const ph = (time * 0.45 + k * 0.5) % 1;
-        drawText('Z', L.cx + 23 + Math.round(ph * 7), Math.round(L.headTop + 2 - ph * 22), col('#ffffff'), O);
-      }
     }
-    // pallini per cambiare gatto
-    const n = CATS.length;
-    for (let i = 0; i < n; i++) {
+    // pallini
+    for (let i = 0; i < CATS.length; i++) {
       const x = dotX(i);
       const cc = i === catIndex ? dark : col('#b9a48a');
       for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) put(x + xx, L.dotsY + yy, cc);
@@ -592,12 +740,38 @@
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now; acc += dt; time += dt;
-    while (acc >= STEP) { step(STEP); acc -= STEP; }
-    if (blink > 0) blink -= dt;
-    nextBlink -= dt;
-    if (nextBlink <= 0) { blink = 0.14; nextBlink = 2 + Math.random() * 4; }
+    updateCamera(dt);
+    updateButterfly(dt);
+    while (acc >= STEP) {
+      for (let i = 0; i < CS.length; i++) { use(i); step(STEP); }
+      acc -= STEP;
+    }
+    for (const st of CS) {
+      if (st.blink > 0) st.blink -= dt;
+      st.nextBlink -= dt;
+      if (st.nextBlink <= 0) { st.blink = 0.14; st.nextBlink = 2 + Math.random() * 4; }
+    }
     render();
     requestAnimationFrame(frame);
+  }
+
+  // ---- Camera ----
+  function updateCamera(dt) {
+    const prev = camX;
+    if (!camDrag) {
+      camX += (camTarget - camX) * (1 - Math.exp(-dt * 7)); // si posa morbida sul gatto scelto
+      if (Math.abs(camTarget - camX) < 0.05) camX = camTarget;
+    }
+    // quando la camera accelera, i gatti oscillano un pochino (come un soffio d'aria)
+    const v = dt > 0 ? (camX - prev) / dt : 0;
+    const a = dt > 0 ? (v - camV) / dt : 0;
+    camV = v;
+    camForce += (Math.max(-1500, Math.min(1500, -a * 0.25)) - camForce) * 0.3;
+  }
+  function goTo(i) {
+    i = Math.max(0, Math.min(CATS.length - 1, i));
+    if (i !== catIndex) { catIndex = i; pickPhrase(i); }
+    camTarget = i * W;
   }
 
   // ---- Layout ----
@@ -614,16 +788,18 @@
     const st = Math.ceil((parseFloat(cs.paddingTop) || 0) / SCALE);
     const sb = Math.ceil((parseFloat(cs.paddingBottom) || 0) / SCALE);
     L.cx = Math.floor(W / 2);
-    L.branchY = st + Math.max(10, Math.round(H * 0.14));
+    // in alto il titolo, sotto il ramo; in basso frase (1-2 righe) e pallini
+    L.textY = st + 7;
+    L.branchY = Math.max(L.textY + 22, st + Math.round(H * 0.14));
     L.headTop = L.branchY + 5;
     L.dotsY = H - sb - 6;
-    // dal basso: pallini, frase (1-2 righe), titolo
     const lines = maxPhraseLines();
     L.phraseLines = lines;
     L.phraseY = L.dotsY - 6 - lines * 8;
-    L.textY = L.phraseY - (lines ? 10 : 7);
+    img.buf32 = buf;
     buildBackground();
-    buildCat();
+    for (let i = 0; i < CATS.length; i++) buildCat(i);
+    camX = camTarget = catIndex * W;
   }
 
   // ---- Frasi ----
@@ -660,14 +836,6 @@
     const all = CATS.flatMap((c) => c.phrases || []).concat((typeof SPECIAL_DAYS !== 'undefined' ? SPECIAL_DAYS : []).map((d) => d.text));
     for (const p of all) n = Math.max(n, Math.min(2, wrap(p).length));
     return n;
-  }
-
-  function switchTo(i) {
-    const dir = i > catIndex ? 1 : -1;
-    catIndex = (i + CATS.length) % CATS.length;
-    pickPhrase(catIndex); // ogni volta che si seleziona un gatto, una frase nuova
-    buildCat();
-    kick(-dir * 200, 0);
   }
 
   // ---- Sensori ----
@@ -713,7 +881,7 @@
   function wake() {
     if (!sleeping) return;
     sleeping = false;
-    kick((Math.random() < 0.5 ? -1 : 1) * 150, -40);
+    for (let i = 0; i < CS.length; i++) { use(i); kick((Math.random() < 0.5 ? -1 : 1) * 150, -40); }
   }
 
   // ---- Input ----
@@ -721,44 +889,58 @@
     const r = canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left) / SCALE, y: (e.clientY - r.top) / SCALE };
   }
-  let ptr = null;
+  let ptr = null, grabCat = -1;
   window.addEventListener('pointerdown', (e) => {
     const p = toLogical(e);
-    ptr = { x0: p.x, y0: p.y, x: p.x, y: p.y, handled: false };
+    ptr = { x0: p.x, y0: p.y, x: p.x, y: p.y, handled: false, cam0: camX };
     if (Math.abs(p.y - L.dotsY) < 5) {
       for (let i = 0; i < CATS.length; i++) {
-        if (Math.abs(p.x - dotX(i)) < 4) { if (i !== catIndex) switchTo(i); ptr.handled = true; return; }
+        if (Math.abs(p.x - dotX(i)) < 4) { goTo(i); ptr.handled = true; return; }
       }
     }
-    let best = -1, bd = 16 * 16;
-    P.pts.forEach((q, i) => {
+    // afferra il punto più vicino, di qualunque gatto (coordinate del mondo)
+    const wx = p.x + camX;
+    let best = -1, bc = -1, bd = 16 * 16;
+    CS.forEach((st, ci) => st.P.pts.forEach((q, i) => {
       if (q.pin) return;
-      const dx = q.x - p.x, dy = q.y - p.y, d = dx * dx + dy * dy;
-      if (d < bd) { bd = d; best = i; }
-    });
-    if (best >= 0) { P.grab = best; P.pts[best].w = 0; setTarget(p); }
+      const dx = q.x - wx, dy = q.y - p.y, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = i; bc = ci; }
+    }));
+    if (best >= 0) {
+      grabCat = bc; use(bc);
+      P.grab = best; P.pts[best].w = 0; setTarget({ x: wx, y: p.y });
+    } else camDrag = true; // altrimenti si trascina la camera
   });
   function setTarget(p) {
     const q = P.pts[P.grab];
-    let dx = p.x - L.cx, dy = p.y - P.chestY;
+    let dx = p.x - CX, dy = p.y - P.chestY;
     const d = Math.hypot(dx, dy), max = q.reach + 2;
     if (d > max) { dx *= max / d; dy *= max / d; }
-    P.tx = L.cx + dx; P.ty = P.chestY + dy;
+    P.tx = CX + dx; P.ty = P.chestY + dy;
   }
   window.addEventListener('pointermove', (e) => {
     if (!ptr) return;
     const p = toLogical(e);
     ptr.x = p.x; ptr.y = p.y;
-    if (P.grab >= 0) setTarget(p);
+    if (grabCat >= 0) { use(grabCat); setTarget({ x: p.x + camX, y: p.y }); }
+    else if (camDrag) {
+      // la camera segue il dito; oltre il primo e l'ultimo gatto fa "elastico"
+      let x = ptr.cam0 - (p.x - ptr.x0);
+      const max = (CATS.length - 1) * W;
+      if (x < 0) x *= 0.35; else if (x > max) x = max + (x - max) * 0.35;
+      camX = camTarget = x;
+    }
   });
   function release(e) {
-    // iOS non genera 'click' su un canvas: svegliamo qui (sollevare il dito vale come gesto per i permessi)
+    // iOS non genera 'click' su un canvas: svegliamo qui
     if (e && e.type === 'pointerup' && sleeping) wake();
-    if (P.grab >= 0) { P.pts[P.grab].w = 1; P.grab = -1; }
-    else if (ptr && !ptr.handled) {
-      const dx = ptr.x - ptr.x0, dy = ptr.y - ptr.y0;
-      if (Math.abs(dx) > W * 0.18 && Math.abs(dx) > Math.abs(dy) * 1.5) switchTo(catIndex + (dx < 0 ? 1 : -1));
+    if (grabCat >= 0) { use(grabCat); P.pts[P.grab].w = 1; P.grab = -1; grabCat = -1; }
+    else if (camDrag && ptr) {
+      const dx = ptr.x - ptr.x0, from = Math.round(ptr.cam0 / W);
+      // swipe deciso = gatto successivo/precedente; altrimenti il più vicino
+      goTo(Math.abs(dx) > W * 0.15 ? from + (dx < 0 ? 1 : -1) : Math.round(camX / W));
     }
+    camDrag = false;
     ptr = null;
   }
   window.addEventListener('pointerup', release);
@@ -777,8 +959,8 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') keyTilt = -6;
     else if (e.key === 'ArrowRight') keyTilt = 6;
-    else if (e.key === ' ') { wake(); kick((Math.random() - 0.5) * 560, -140); }
-    else if (e.key === 'n' || e.key === 'N') switchTo(catIndex + 1);
+    else if (e.key === ' ') { wake(); for (let i = 0; i < CS.length; i++) { use(i); kick((Math.random() - 0.5) * 560, -140); } }
+    else if (e.key === 'n' || e.key === 'N') goTo((catIndex + 1) % CATS.length);
   });
   window.addEventListener('keyup', (e) => { if (e.key.startsWith('Arrow')) keyTilt = 0; });
 
@@ -800,10 +982,11 @@
     }, 250);
   }
   if (qs.has('debug')) setInterval(() => {
-    const e = P.pts[P.body[P.body.length - 1]];
-    document.title = 't=' + time.toFixed(2) + ' end=' + (e.x - L.cx).toFixed(1) + ',' + (e.y - P.chestY).toFixed(1) + ' g=' + gravity().map((v) => v.toFixed(0)) +
-      ' meta=' + JSON.stringify({ W, H, cx: L.cx, chest: P.chestY }) +
-      ' edge=' + Math.min(...P.pts.map((q) => q.x - q.rad)).toFixed(1) + ',' + (W - Math.max(...P.pts.map((q) => q.x + q.rad))).toFixed(1);
+    use(catIndex);
+    const e = P.pts[P.body[P.body.length - 1]], sx = CX - Math.round(camX);
+    document.title = 't=' + time.toFixed(2) + ' end=' + (e.x - CX).toFixed(1) + ',' + (e.y - P.chestY).toFixed(1) + ' g=' + gravity().map((v) => v.toFixed(0)) +
+      ' meta=' + JSON.stringify({ W, H, cx: sx, chest: P.chestY, cam: +camX.toFixed(1), cat: catIndex }) +
+      ' edge=' + Math.min(...P.pts.map((q) => q.x - q.rad - Math.round(camX))).toFixed(1) + ',' + (W - Math.max(...P.pts.map((q) => q.x + q.rad - Math.round(camX)))).toFixed(1);
   }, 250);
 
   pickPhrase(catIndex);
