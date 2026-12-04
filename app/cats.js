@@ -28,7 +28,7 @@ const COMMON_PHRASES = ['MI MANCHI', 'HO FAME', 'TORNA PRESTO', 'PUOI FARCELA'];
 const CATS = [
   {
     name: 'PEPITO',
-    phrases: ['LUNGO LUNGO', 'MAO MAO', "DOV'È LA MIA MAMÀ"],
+    phrases: ['LUNGO LUNGO', 'MAO MAO', "DOV'È LA MIA MAMÀ?"],
     length: 'fill',
     bodyR: [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 7, 7.2],
     bend: 0.05,
